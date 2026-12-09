@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 import os
 from pathlib import Path
 
@@ -14,26 +15,54 @@ if not ENV_FILE.exists():
     ENV_FILE = PROJECT_ROOT / ".env"
 load_dotenv(ENV_FILE)
 
-required_settings = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
-missing_settings = [name for name in required_settings if not os.getenv(name)]
-if missing_settings:
-    raise RuntimeError(
-        f"Missing database settings in {ENV_FILE.name}: {', '.join(missing_settings)}"
-    )
+_worker_env: ContextVar[object | None] = ContextVar("worker_env", default=None)
 
-DB_CONNECTION = make_conninfo(
-    host=os.environ["DB_HOST"],
-    port=5432,
-    dbname=os.environ["DB_NAME"],
-    user=os.environ["DB_USER"],
-    password=os.environ["DB_PASSWORD"],
-    sslmode=os.getenv("DB_SSLMODE", "require"),
-)
+
+def set_worker_env(env: object | None):
+    """Set Cloudflare bindings for the current ASGI request."""
+    return _worker_env.set(env)
+
+
+def reset_worker_env(token) -> None:
+    _worker_env.reset(token)
 
 
 def get_connection():
     """Open a connection to the Lakebase Postgres database."""
-    return psycopg.connect(DB_CONNECTION)
+    env = _worker_env.get()
+    if env is not None:
+        # Cloudflare Worker secrets are provided on the ASGI request scope,
+        # rather than as process environment variables.
+        required = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
+        missing = [name for name in required if not getattr(env, name, None)]
+        if missing:
+            raise RuntimeError(
+                f"Missing Cloudflare Worker secrets: {', '.join(missing)}"
+            )
+        return psycopg.connect(
+            host=env.DB_HOST,
+            port=5432,
+            dbname=env.DB_NAME,
+            user=env.DB_USER,
+            password=env.DB_PASSWORD,
+            sslmode=getattr(env, "DB_SSLMODE", "require"),
+        )
+
+    required = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
+    missing = [name for name in required if not os.getenv(name)]
+    if missing:
+        raise RuntimeError(
+            f"Missing database settings in {ENV_FILE.name}: {', '.join(missing)}"
+        )
+    connection_string = make_conninfo(
+        host=os.environ["DB_HOST"],
+        port=5432,
+        dbname=os.environ["DB_NAME"],
+        user=os.environ["DB_USER"],
+        password=os.environ["DB_PASSWORD"],
+        sslmode=os.getenv("DB_SSLMODE", "require"),
+    )
+    return psycopg.connect(connection_string)
 
 
 def ensure_schema(connection) -> None:
@@ -90,6 +119,9 @@ def ensure_schema(connection) -> None:
 @asynccontextmanager
 async def lifespan(app):
     """Create or migrate the transaction table when the API starts."""
-    with get_connection() as connection:
-        ensure_schema(connection)
+    # Local FastAPI runs prepare a fresh database. Cloudflare deployments use
+    # the already initialized Lakebase schema and receive credentials per request.
+    if all(os.getenv(name) for name in ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")):
+        with get_connection() as connection:
+            ensure_schema(connection)
     yield

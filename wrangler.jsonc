@@ -1,31 +1,13 @@
 {
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "bedre-oekonomi",
-  "main": "cloudflare/worker.js",
-  "compatibility_date": "2026-11-23",
-  "containers": [
-    {
-      "class_name": "AppContainer",
-      "scheduling_policy": "durable_object",
-      "images": {
-        "base": {
-          "dockerfile": "./Dockerfile"
-        }
-      }
-    }
-  ],
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "APP_CONTAINER",
-        "class_name": "AppContainer"
-      }
-    ]
-  },
-  "exports": {
-    "AppContainer": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    }
+  "main": "worker.py",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["python_workers"],
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    "run_worker_first": true
   },
   "observability": {
     "enabled": true

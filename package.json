@@ -2,7 +2,7 @@
   "name": "bedre-oekonomi-cloudflare",
   "private": true,
   "scripts": {
-    "deploy": "wrangler deploy"
+    "deploy": "python -m pip install --user uv && python -m uv run pywrangler deploy"
   },
   "devDependencies": {
     "wrangler": "^4.136.0"

@@ -2,10 +2,9 @@ from calendar import monthrange
 from datetime import date
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
-from .database import lifespan
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response
+from .database import lifespan, reset_worker_env, set_worker_env
 from .schemas import (
     BankCategory,
     Transaction,
@@ -28,12 +27,54 @@ app = FastAPI(
     version="0.3.0",
     lifespan=lifespan,
 )
-app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
+
+
+@app.middleware("http")
+async def cloudflare_database_bindings(request: Request, call_next):
+    """Make Cloudflare Worker secrets available to the existing DB layer."""
+    worker_env = request.scope.get("env")
+    token = set_worker_env(worker_env)
+    try:
+        return await call_next(request)
+    finally:
+        reset_worker_env(token)
+
+
+async def _worker_asset(request: Request, path: str) -> Response | None:
+    """Fetch a bundled static asset when running as a Cloudflare Worker."""
+    worker_env = request.scope.get("env")
+    assets = getattr(worker_env, "ASSETS", None) if worker_env is not None else None
+    if assets is None:
+        return None
+
+    asset_response = await assets.fetch(f"https://assets.local/{path}")
+    body = await asset_response.bytes()
+    return Response(
+        content=body,
+        status_code=asset_response.status,
+        headers=asset_response.headers,
+    )
 
 
 @app.get("/", include_in_schema=False)
-def dashboard() -> FileResponse:
+async def dashboard(request: Request) -> FileResponse | Response:
+    response = await _worker_asset(request, "index.html")
+    if response is not None:
+        return response
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/static/{asset_path:path}", include_in_schema=False)
+async def static_asset(asset_path: str, request: Request) -> FileResponse | Response:
+    response = await _worker_asset(request, f"static/{asset_path}")
+    if response is not None:
+        return response
+
+    asset_file = (WEB_DIR / "static" / asset_path).resolve()
+    static_root = (WEB_DIR / "static").resolve()
+    if not asset_file.is_relative_to(static_root) or not asset_file.is_file():
+        raise HTTPException(status_code=404, detail="Static asset not found")
+    return FileResponse(asset_file)
 
 
 @app.get("/health", tags=["system"])

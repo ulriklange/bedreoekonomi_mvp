@@ -24,7 +24,7 @@ DB_SSLMODE=require
 Åbn en terminal i VS Code fra projektets rodmappe, aktivér dit virtuelle miljø, og kør:
 
 ```powershell
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-local.txt
 python -m uvicorn app.main:app --reload
 ```
 

@@ -5,6 +5,7 @@ description = "Bedre Økonomi FastAPI application for Cloudflare Python Workers"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115,<1.0",
+    "pydantic>=2.12,<2.13",
     "psycopg>=3.2,<4",
     "python-dotenv>=1.0,<2",
 ]

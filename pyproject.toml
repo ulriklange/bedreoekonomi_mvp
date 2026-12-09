@@ -18,3 +18,10 @@ dev = [
 
 [tool.setuptools]
 packages = ["app"]
+
+[tool.uv]
+index-strategy = "unsafe-best-match"
+
+[[tool.uv.index]]
+name = "pyodide"
+url = "https://index.pyodide.org/314.0.0/"

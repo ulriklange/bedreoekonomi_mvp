@@ -57,19 +57,18 @@ Importen omfatter bankens indtægtskategorier `Anden indtægt`, `Løn, dagpenge 
 
 ## Cloudflare-deploy
 
-Cloudflare Containers kan køre den eksisterende FastAPI-app med dens PostgreSQL-driver. Containeren bruger fortsat Lakebase som datalager; den lokale `user.env` er ikke en del af Docker-imaget. CSV-importen køres fortsat lokalt fra din egen computer.
+Cloudflare-versionen kører FastAPI direkte som en Python Worker. Den bruger ikke Docker eller Containers, og den lokale `user.env` kommer ikke med i deploymenten. Appen forbinder direkte til Lakebase via PostgreSQL/TLS med Worker-secrets. CSV-importen køres fortsat lokalt fra din egen computer.
 
-Cloudflare Containers kræver Workers Paid, som starter ved 5 USD pr. måned; containerforbrug over planens inkluderede mængder kan koste ekstra. Første besøg starter containeren, og den går i dvale efter 10 minutters inaktivitet. Worker-koden afviser forespørgsler, der ikke er godkendt af Cloudflare Access, så økonomiappen ikke kan tilgås, før Access er slået til for Workeren.
+Cloudflare Workers Builds fra GitHub kan deploye projektet sådan:
 
-Den nemmeste deployment er via **Workers Builds** fra dit GitHub-repo. Når deployfilerne er committed og pushed:
+1. Forbind GitHub-repoet under **Workers & Pages → Create application**. Brug repoets rodmappe og Worker-navnet `bedre-oekonomi`.
+2. Lad build-kommandoen være tom, og sæt deploy-kommandoen til `npm run deploy`. Scriptet installerer `uv` og bruger Pywrangler til at pakke Python-afhængighederne.
+3. Under **Settings → Variables & Secrets** skal `DB_HOST`, `DB_NAME`, `DB_USER` og `DB_PASSWORD` være oprettet som **Secrets** med værdierne fra den lokale `user.env`. `DB_SSLMODE` er valgfri og falder som standard tilbage til `require`.
+4. Slå **Protect this Worker behind Access → All traffic** til, og tillad kun de e-mailadresser, der må se budgettet.
 
-1. I Cloudflare: gå til **Workers & Pages** → **Create application** → vælg **GitHub**, og forbind repoet.
-2. Vælg den branch, der indeholder deployfilerne, og brug repoets rodmappe. Navnet på Workeren skal være `bedre-oekonomi`.
-3. Lad build-kommandoen være tom, og brug `npm run deploy` som deploy-kommando. Slå previews fra for denne første opsætning.
-4. Når Workeren er oprettet, gå til **Settings → Variables & Secrets**. Tilføj `DB_HOST`, `DB_NAME`, `DB_USER` og `DB_PASSWORD` som **Secrets** med værdierne fra din lokale `user.env`.
-5. Gå til Workeren → **Access** → **Protect this Worker behind Access**, vælg **All traffic**, og tillad kun de e-mailadresser, der skal kunne se budgettet. Cloudflare Access kan sende en engangskode på e-mail.
+Workerens `ASSETS`-binding serverer webfilerne fra `web/`. De eksisterende API-ruter og tabellen i Lakebase genbruges. Ved deployment udføres databaseskemaets oprettelse ikke automatisk; den kører fortsat ved lokal opstart, og den eksisterende Lakebase-tabel forudsættes allerede at være initialiseret.
 
-Før Access er slået til, afviser Workeren alle forespørgsler med `403` og videresender ikke trafik til økonomiappen. Du behøver ikke at sætte `DB_SSLMODE`; appen bruger automatisk `require`. CSV-importen køres fortsat lokalt.
+PostgreSQL-forbindelsen bruger Cloudflares udgående TCP-sockets direkte. Hvis Lakebase kræver en fast IP-adresse eller afviser Workerens netværksforbindelse, kan vi skifte databasevejen til Hyperdrive; det kræver en Hyperdrive-konfiguration i Cloudflare. Hyperdrive giver også connection pooling, men er ikke nødvendigt for at fjerne Containers fra første deployment.
 
 ## Import af bankens CSV
 

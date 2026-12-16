@@ -6,12 +6,13 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115,<1.0",
     "pydantic>=2.14,<2.15",
-    "psycopg>=3.2,<4",
+    "pg8000>=1.31,<2",
     "python-dotenv>=1.0,<2",
 ]
 
 [dependency-groups]
 dev = [
+    "psycopg[binary]>=3.2,<4",
     "workers-py",
     "workers-runtime-sdk",
 ]

@@ -99,8 +99,8 @@
             <p id="empty-categories" class="empty-state" hidden>Der er ingen udgifter i denne måned endnu.</p>
           </section>
 
-          <section class="content-card" aria-labelledby="rules-heading">
-            <div class="section-heading"><div><p class="eyebrow">AUTOMATISK KATEGORISERING</p><h2 id="rules-heading">Kategoriregler</h2></div></div>
+          <details class="content-card collapsible-card" id="rules-panel">
+            <summary><span class="eyebrow">AUTOMATISK KATEGORISERING</span><h2 id="rules-heading">Kategoriregler</h2></summary>
             <p class="reporting-note">En regel matcher tekst i modtagernavnet. Regler bruges ved næste bankimport.</p>
             <form id="rule-form" class="review-row">
               <label>Tekst at finde <input id="rule-pattern" required maxlength="120" placeholder="Fx NETTO"></label>
@@ -111,17 +111,15 @@
             <button type="button" id="rule-preview">Find matchende posteringer</button>
             <button type="button" id="rule-apply" hidden>Anvend på ukategoriserede</button>
             <p id="rule-status" role="status"></p>
-          </section>
-          <section class="content-card" aria-labelledby="review-heading">
-            <div class="section-heading">
-              <div><p class="eyebrow">POSTERINGER</p><h2 id="review-heading">Gennemgå kategorier</h2></div>
-              <button id="review-refresh" type="button">Opdatér</button>
-            </div>
+          </details>
+          <details class="content-card collapsible-card" id="review-panel">
+            <summary><span class="eyebrow">POSTERINGER</span><h2 id="review-heading">Gennemgå kategorier</h2></summary>
             <p class="reporting-note">Vælg en kategori og gem den på hver postering. Ændringer gemmes i Lakebase.</p>
+            <button id="review-refresh" type="button">Opdatér</button>
             <p id="review-status" role="status"></p>
             <div id="review-list"></div>
             <button id="review-next" type="button" hidden>Vis flere</button>
-          </section>
+          </details>
           <p id="excluded-note" class="excluded-note" hidden></p>
         </section>
       </main>

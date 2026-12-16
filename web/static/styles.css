@@ -139,3 +139,11 @@ h2 { font-size: 21px; line-height: 1.3; }
 .review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #dce2dc; }
 .review-row span { flex: 1 1 250px; overflow-wrap: anywhere; }
 .review-row select, #review-refresh, .review-row button, #review-next { padding: 8px 12px; border: 1px solid #cbd6ce; border-radius: 8px; background: #fff; color: #20352b; }
+
+.collapsible-card { margin-bottom: 19px; }
+.collapsible-card > summary { cursor: pointer; list-style: none; position: relative; padding-right: 28px; }
+.collapsible-card > summary::-webkit-details-marker { display: none; }
+.collapsible-card > summary::after { content: "+"; position: absolute; right: 0; top: 50%; transform: translateY(-50%); font-size: 24px; color: var(--muted); }
+.collapsible-card[open] > summary::after { content: "−"; }
+.collapsible-card[open] > summary { border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 16px; }
+.collapsible-card > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 5px; }

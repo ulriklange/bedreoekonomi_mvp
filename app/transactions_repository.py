@@ -25,6 +25,30 @@ from .schemas import (
 )
 
 
+# Classify explicit salary descriptions for reporting without changing bank records.
+REPORT_CLASSIFICATION = """
+    classified_transactions AS (
+        SELECT id, merchant, amount, transaction_date, account_ref, account_name,
+               CASE WHEN amount > 0 AND category = 'Ingen kategori'
+                         AND upper(trim(merchant)) IN ('LØN', 'LØNOVERFØRSEL', 'MÅNEDSLØN')
+                    THEN 'Indtægter' ELSE main_category END AS main_category,
+               CASE WHEN amount > 0 AND category = 'Ingen kategori'
+                         AND upper(trim(merchant)) IN ('LØN', 'LØNOVERFØRSEL', 'MÅNEDSLØN')
+                    THEN 'Løn, dagpenge og pension' ELSE category END AS category
+        FROM transactions
+    ),
+    reported_transactions AS (
+        SELECT *,
+               CASE WHEN amount > 0 AND category = %s
+                         AND transaction_date >=
+                             (date_trunc('month', transaction_date)
+                              + interval '1 month' - interval '5 days')::date
+                    THEN (transaction_date + interval '1 month')::date
+                    ELSE transaction_date END AS report_date
+        FROM classified_transactions
+    )
+"""
+
 def _to_transaction(row) -> Transaction:
     return Transaction(
         id=row[0],
@@ -90,19 +114,8 @@ def summarize_month(year: int, month: int) -> TransactionSummary:
 
     with get_connection() as connection:
         row = connection.execute(
-            """
-            WITH reported_transactions AS (
-                SELECT *,
-                       CASE
-                           WHEN amount > 0 AND category = %s
-                                AND transaction_date >=
-                                    (date_trunc('month', transaction_date)
-                                     + interval '1 month' - interval '5 days')::date
-                           THEN (transaction_date + interval '1 month')::date
-                           ELSE transaction_date
-                       END AS report_date
-                FROM transactions
-            )
+            f"""
+            WITH {REPORT_CLASSIFICATION}
             SELECT COUNT(*),
                    COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0),
@@ -121,19 +134,8 @@ def summarize_month(year: int, month: int) -> TransactionSummary:
             ),
         ).fetchone()
         category_rows = connection.execute(
-            """
-            WITH reported_transactions AS (
-                SELECT *,
-                       CASE
-                           WHEN amount > 0 AND category = %s
-                                AND transaction_date >=
-                                    (date_trunc('month', transaction_date)
-                                     + interval '1 month' - interval '5 days')::date
-                           THEN (transaction_date + interval '1 month')::date
-                           ELSE transaction_date
-                       END AS report_date
-                FROM transactions
-            )
+            f"""
+            WITH {REPORT_CLASSIFICATION}
             SELECT main_category,
                    category,
                    COUNT(*),
@@ -217,19 +219,8 @@ def get_monthly_history(from_date: date, to_date: date) -> TransactionHistory:
     to_date_exclusive = to_date + timedelta(days=1)
     with get_connection() as connection:
         rows = connection.execute(
-            """
-            WITH reported_transactions AS (
-                SELECT *,
-                       CASE
-                           WHEN amount > 0 AND category = %s
-                                AND transaction_date >=
-                                    (date_trunc('month', transaction_date)
-                                     + interval '1 month' - interval '5 days')::date
-                           THEN (transaction_date + interval '1 month')::date
-                           ELSE transaction_date
-                       END AS report_date
-                FROM transactions
-            )
+            f"""
+            WITH {REPORT_CLASSIFICATION}
             SELECT date_trunc('month', report_date)::date,
                    main_category,
                    category,
@@ -407,19 +398,8 @@ def forecast_monthly(
     income_months_used = len(income_months)
     with get_connection() as connection:
         rows = connection.execute(
-            """
-            WITH reported_transactions AS (
-                SELECT *,
-                       CASE
-                           WHEN amount > 0 AND category = %s
-                                AND transaction_date >=
-                                    (date_trunc('month', transaction_date)
-                                     + interval '1 month' - interval '5 days')::date
-                           THEN (transaction_date + interval '1 month')::date
-                           ELSE transaction_date
-                       END AS report_date
-                FROM transactions
-            )
+            f"""
+            WITH {REPORT_CLASSIFICATION}
             SELECT transaction_date, merchant, main_category, category, amount,
                    report_date
             FROM reported_transactions

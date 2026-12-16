@@ -33,7 +33,13 @@ class WorkerConnection:
 
     def execute(self, query, parameters=None):
         cursor = self.connection.cursor()
-        cursor.execute(query, parameters or ())
+        print("lakebase: query starting", flush=True)
+        try:
+            cursor.execute(query, parameters or ())
+        except Exception as exc:
+            print(f"lakebase: query failed ({type(exc).__name__})", flush=True)
+            raise
+        print("lakebase: query completed", flush=True)
         return cursor
 
     def __enter__(self):
@@ -42,11 +48,15 @@ class WorkerConnection:
     def __exit__(self, exc_type, exc_value, traceback):
         try:
             if exc_type is None:
+                print("lakebase: commit starting", flush=True)
                 self.connection.commit()
+                print("lakebase: commit completed", flush=True)
             else:
                 self.connection.rollback()
         finally:
+            print("lakebase: closing connection", flush=True)
             self.connection.close()
+            print("lakebase: connection closed", flush=True)
 
 
 def get_connection():
@@ -69,15 +79,21 @@ def get_connection():
         if mode not in ("require", "verify-full", "disable"):
             raise RuntimeError("Unsupported DB_SSLMODE for Cloudflare")
         tls = ssl.create_default_context() if mode == "verify-full" else mode == "require"
-        connection = dbapi.connect(
-            host=settings["DB_HOST"],
-            port=int(getattr(env, "DB_PORT", 5432)),
-            database=settings["DB_NAME"],
-            user=settings["DB_USER"],
-            password=settings["DB_PASSWORD"],
-            ssl_context=tls,
-            tcp_keepalive=False,
-        )
+        print("lakebase: connection starting", flush=True)
+        try:
+            connection = dbapi.connect(
+                host=settings["DB_HOST"],
+                port=int(getattr(env, "DB_PORT", 5432)),
+                database=settings["DB_NAME"],
+                user=settings["DB_USER"],
+                password=settings["DB_PASSWORD"],
+                ssl_context=tls,
+                tcp_keepalive=False,
+            )
+        except Exception as exc:
+            print(f"lakebase: connection failed ({type(exc).__name__})", flush=True)
+            raise
+        print("lakebase: connection established", flush=True)
         return WorkerConnection(connection)
 
     import psycopg

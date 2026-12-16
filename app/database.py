@@ -3,9 +3,7 @@ from contextvars import ContextVar
 import os
 from pathlib import Path
 
-import psycopg
 from dotenv import load_dotenv
-from psycopg.conninfo import make_conninfo
 from .schemas import CATEGORY_PARENTS
 
 
@@ -27,42 +25,72 @@ def reset_worker_env(token) -> None:
     _worker_env.reset(token)
 
 
-def get_connection():
-    """Open a connection to the Lakebase Postgres database."""
-    env = _worker_env.get()
-    if env is not None:
-        # Cloudflare Worker secrets are provided on the ASGI request scope,
-        # rather than as process environment variables.
-        required = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
-        missing = [name for name in required if not getattr(env, name, None)]
-        if missing:
-            raise RuntimeError(
-                f"Missing Cloudflare Worker secrets: {', '.join(missing)}"
-            )
-        return psycopg.connect(
-            host=env.DB_HOST,
-            port=5432,
-            dbname=env.DB_NAME,
-            user=env.DB_USER,
-            password=env.DB_PASSWORD,
-            sslmode=getattr(env, "DB_SSLMODE", "require"),
-        )
+class WorkerConnection:
+    """Provide the connection operations used by the repository with pg8000."""
 
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, query, parameters=None):
+        cursor = self.connection.cursor()
+        cursor.execute(query, parameters or ())
+        return cursor
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if exc_type is None:
+                self.connection.commit()
+            else:
+                self.connection.rollback()
+        finally:
+            self.connection.close()
+
+
+def get_connection():
+    """Connect to Lakebase using the driver appropriate for the runtime."""
+    env = _worker_env.get()
     required = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
-    missing = [name for name in required if not os.getenv(name)]
+    if env is not None:
+        settings = {name: getattr(env, name, None) for name in required}
+    else:
+        settings = {name: os.getenv(name) for name in required}
+    missing = [name for name, value in settings.items() if not value]
     if missing:
-        raise RuntimeError(
-            f"Missing database settings in {ENV_FILE.name}: {', '.join(missing)}"
+        raise RuntimeError(f"Missing database settings: {', '.join(missing)}")
+
+    if env is not None:
+        from pg8000 import dbapi
+        import ssl
+
+        mode = getattr(env, "DB_SSLMODE", "require")
+        if mode not in ("require", "verify-full", "disable"):
+            raise RuntimeError("Unsupported DB_SSLMODE for Cloudflare")
+        tls = ssl.create_default_context() if mode == "verify-full" else mode == "require"
+        connection = dbapi.connect(
+            host=settings["DB_HOST"],
+            port=int(getattr(env, "DB_PORT", 5432)),
+            database=settings["DB_NAME"],
+            user=settings["DB_USER"],
+            password=settings["DB_PASSWORD"],
+            ssl_context=tls,
+            tcp_keepalive=False,
         )
-    connection_string = make_conninfo(
-        host=os.environ["DB_HOST"],
-        port=5432,
-        dbname=os.environ["DB_NAME"],
-        user=os.environ["DB_USER"],
-        password=os.environ["DB_PASSWORD"],
+        return WorkerConnection(connection)
+
+    import psycopg
+
+    return psycopg.connect(
+        host=settings["DB_HOST"],
+        port=int(os.getenv("DB_PORT", "5432")),
+        dbname=settings["DB_NAME"],
+        user=settings["DB_USER"],
+        password=settings["DB_PASSWORD"],
         sslmode=os.getenv("DB_SSLMODE", "require"),
     )
-    return psycopg.connect(connection_string)
+
 
 
 def ensure_schema(connection) -> None:

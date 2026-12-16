@@ -1,3 +1,4 @@
+import asyncio
 from calendar import monthrange
 from datetime import date
 from pathlib import Path
@@ -29,12 +30,18 @@ app = FastAPI(
 )
 
 
+_worker_db_lock = asyncio.Lock()
+
+
 @app.middleware("http")
 async def cloudflare_database_bindings(request: Request, call_next):
     """Make Cloudflare Worker secrets available to the existing DB layer."""
     worker_env = request.scope.get("env")
     token = set_worker_env(worker_env)
     try:
+        if worker_env is not None:
+            async with _worker_db_lock:
+                return await call_next(request)
         return await call_next(request)
     finally:
         reset_worker_env(token)
@@ -78,12 +85,12 @@ async def static_asset(asset_path: str, request: Request) -> FileResponse | Resp
 
 
 @app.get("/health", tags=["system"])
-def health_check() -> dict[str, str]:
+async def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @app.get("/categories", response_model=list[str], tags=["categories"])
-def list_categories() -> list[str]:
+async def list_categories() -> list[str]:
     return [category.value for category in BankCategory]
 
 
@@ -92,17 +99,17 @@ def list_categories() -> list[str]:
     response_model=dict[str, list[str]],
     tags=["categories"],
 )
-def get_category_hierarchy() -> dict[str, list[str]]:
+async def get_category_hierarchy() -> dict[str, list[str]]:
     return category_hierarchy()
 
 
 @app.post("/transactions", response_model=Transaction, tags=["transactions"])
-def create_transaction(transaction: TransactionCreate) -> Transaction:
+async def create_transaction(transaction: TransactionCreate) -> Transaction:
     return transactions_repository.create_transaction(transaction)
 
 
 @app.get("/transactions", response_model=list[Transaction], tags=["transactions"])
-def list_transactions(
+async def list_transactions(
     category: BankCategory | None = Query(default=None),
 ) -> list[Transaction]:
     category_name = category.value if category is not None else None
@@ -114,7 +121,7 @@ def list_transactions(
     response_model=TransactionSummary,
     tags=["transactions"],
 )
-def get_monthly_summary(
+async def get_monthly_summary(
     year: int = Query(ge=2000, le=2100),
     month: int = Query(ge=1, le=12),
 ) -> TransactionSummary:
@@ -126,7 +133,7 @@ def get_monthly_summary(
     response_model=TransactionHistory,
     tags=["transactions"],
 )
-def get_transaction_history(
+async def get_transaction_history(
     from_date: date = Query(...),
     to_date: date = Query(...),
 ) -> TransactionHistory:
@@ -143,7 +150,7 @@ def get_transaction_history(
     response_model=MonthlyForecast,
     tags=["forecast"],
 )
-def get_monthly_forecast(
+async def get_monthly_forecast(
     forecast_year: int = Query(ge=2000, le=2100),
     forecast_month: int = Query(ge=1, le=12),
     history_from: date = Query(...),
@@ -195,7 +202,7 @@ def get_monthly_forecast(
     response_model=UpcomingBills,
     tags=["forecast"],
 )
-def get_upcoming_bills(
+async def get_upcoming_bills(
     as_of: date | None = Query(default=None),
     days_ahead: int = Query(default=45, ge=1, le=120),
 ) -> UpcomingBills:
@@ -209,7 +216,7 @@ def get_upcoming_bills(
     response_model=Transaction,
     tags=["transactions"],
 )
-def get_transaction(transaction_id: int) -> Transaction:
+async def get_transaction(transaction_id: int) -> Transaction:
     transaction = transactions_repository.get_transaction(transaction_id)
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
@@ -221,7 +228,7 @@ def get_transaction(transaction_id: int) -> Transaction:
     response_model=Transaction,
     tags=["transactions"],
 )
-def update_transaction(
+async def update_transaction(
     transaction_id: int,
     transaction: TransactionCreate,
 ) -> Transaction:
@@ -238,7 +245,7 @@ def update_transaction(
     status_code=204,
     tags=["transactions"],
 )
-def delete_transaction(transaction_id: int) -> None:
+async def delete_transaction(transaction_id: int) -> None:
     deleted = transactions_repository.delete_transaction(transaction_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Transaction not found")

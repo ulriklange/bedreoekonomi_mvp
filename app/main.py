@@ -33,18 +33,32 @@ app = FastAPI(
 _worker_db_lock = asyncio.Lock()
 
 
-@app.middleware("http")
-async def cloudflare_database_bindings(request: Request, call_next):
-    """Make Cloudflare Worker secrets available to the existing DB layer."""
-    worker_env = request.scope.get("env")
-    token = set_worker_env(worker_env)
-    try:
-        if worker_env is not None:
-            async with _worker_db_lock:
-                return await call_next(request)
-        return await call_next(request)
-    finally:
-        reset_worker_env(token)
+class CloudflareDatabaseBindingsMiddleware:
+    """Keep Worker bindings and the database lock for the full ASGI request."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        worker_env = scope.get("env")
+        token = set_worker_env(worker_env)
+        try:
+            path = scope.get("path", "")
+            uses_database = path.startswith(("/transactions", "/forecast/"))
+            if worker_env is not None and uses_database:
+                async with _worker_db_lock:
+                    await self.app(scope, receive, send)
+            else:
+                await self.app(scope, receive, send)
+        finally:
+            reset_worker_env(token)
+
+
+app.add_middleware(CloudflareDatabaseBindingsMiddleware)
 
 
 async def _worker_asset(request: Request, path: str) -> Response | None:

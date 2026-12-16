@@ -63,7 +63,7 @@ async def _worker_asset(request: Request, path: str) -> Response | None:
     )
 
 
-@app.get("/", include_in_schema=False)
+@app.get("/", include_in_schema=False, response_model=None)
 async def dashboard(request: Request) -> FileResponse | Response:
     response = await _worker_asset(request, "index.html")
     if response is not None:
@@ -71,7 +71,7 @@ async def dashboard(request: Request) -> FileResponse | Response:
     return FileResponse(WEB_DIR / "index.html")
 
 
-@app.get("/static/{asset_path:path}", include_in_schema=False)
+@app.get("/static/{asset_path:path}", include_in_schema=False, response_model=None)
 async def static_asset(asset_path: str, request: Request) -> FileResponse | Response:
     response = await _worker_asset(request, f"static/{asset_path}")
     if response is not None:

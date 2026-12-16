@@ -249,6 +249,20 @@ async def get_upcoming_bills(
     )
 
 
+@app.get("/transactions/uncategorized", response_model=list[Transaction])
+async def uncategorized_transactions(limit: int = Query(default=50, ge=1, le=200),
+                                     offset: int = Query(default=0, ge=0)) -> list[Transaction]:
+    return transactions_repository.list_uncategorized(limit, offset)
+
+
+@app.patch("/transactions/{transaction_id}/category", response_model=Transaction)
+async def set_transaction_category(transaction_id: int, category: BankCategory) -> Transaction:
+    result = transactions_repository.categorize_transaction(transaction_id, category)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    return result
+
+
 @app.get(
     "/transactions/{transaction_id}",
     response_model=Transaction,

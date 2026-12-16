@@ -4,6 +4,7 @@ import hashlib
 from getpass import getpass
 import json
 import os
+import sys
 from pathlib import Path
 import secrets
 from datetime import datetime, timedelta, timezone, date
@@ -16,6 +17,7 @@ import webbrowser
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / "user.env")
 load_dotenv(ROOT / ".env")
 DATA = Path(os.environ.get("BANK_DATA_DIR", str(Path.home() / ".bedre-oekonomi-bank")))
@@ -64,7 +66,13 @@ def api(path, body=None, params=None):
         with urlopen(request, timeout=60) as response:
             return json.load(response)
     except HTTPError as exc:
-        raise ValueError(f"Enable Banking svarede med HTTP {exc.code}. Kontrollér samtykke og app-id.") from None
+        try:
+            error_code = json.loads(exc.read()).get("error", "")
+        except (ValueError, AttributeError):
+            error_code = ""
+        if not isinstance(error_code, str) or not error_code.replace("_", "").isupper() or len(error_code) > 80:
+            error_code = ""
+        raise ValueError(f"Enable Banking {path}: HTTP {exc.code} {error_code}".strip()) from None
     except URLError:
         raise ValueError("Kunne ikke kontakte Enable Banking.") from None
 
@@ -132,12 +140,52 @@ def configure():
     print("Kontonavne gemt lokalt.")
 
 
+def select_accounts():
+    items, mapping = accounts()
+    print("Vælg kun de konti, der skal importeres.")
+    selected = input("Kontonumre på listen, adskilt med komma (fx 1,2): ").strip()
+    try:
+        indexes = {int(part.strip()) for part in selected.split(",") if part.strip()}
+    except ValueError:
+        raise ValueError("Brug numrene fra listen.") from None
+    if not indexes or any(i < 1 or i > len(items) for i in indexes):
+        raise ValueError("Vælg mindst én gyldig konto.")
+    if any(not mapping.get(account_key(items[i-1]), {}).get("account_ref") for i in indexes):
+        raise ValueError("Navngiv de valgte konti med configure først.")
+    for i, account in enumerate(items, 1):
+        key = account_key(account)
+        if key in mapping:
+            mapping[key]["enabled"] = i in indexes
+    save_json(MAPPING, mapping)
+    print(f"Valg gemt: {len(indexes)} konti. Øvrige konti springes over.")
+
+
+def load_category_history():
+    from collections import defaultdict
+    from app.database import get_connection
+    from app.schemas import BankCategory, EXCLUDED_MAIN_CATEGORY, TRANSFER_CATEGORIES
+    valid = {c.value for c in BankCategory}
+    history = defaultdict(set)
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT merchant, amount, category, main_category FROM transactions"
+        ).fetchall()
+    for merchant, amount, category, main in rows:
+        if category in valid and category not in TRANSFER_CATEGORIES and main != EXCLUDED_MAIN_CATEGORY:
+            history[(merchant.strip().casefold(), amount > 0)].add(category)
+    return history
+
+
 def classify(merchant, amount, rules):
     from app.schemas import BankCategory, main_category_for
-    for rule in rules:
+    for rule in rules.get("manual", []):
         if rule.get("contains", "").casefold() in merchant.casefold() and rule.get("contains"):
             category = BankCategory(rule["category"])
             return main_category_for(category.value), category.value
+    choices = rules.get("history", {}).get((merchant.strip().casefold(), amount > 0), set())
+    if len(choices) == 1:
+        category = BankCategory(next(iter(choices)))
+        return main_category_for(category.value), category.value
     category = BankCategory.UNCATEGORIZED
     return main_category_for(category.value), category.value
 
@@ -168,14 +216,16 @@ def normalize_transaction(row, account_ref, account_name, rules):
 
 
 def sync(start, apply):
-    from app.database import get_connection
     items, mapping = accounts()
-    rules = read_json(RULES, [])
+    manual_rules = read_json(RULES, [])
+    if not any(mapping.get(account_key(a), {}).get("enabled", False) for a in items):
+        raise ValueError("Vælg konti med kommandoen select først.")
+    rules = {"manual": manual_rules, "history": load_category_history()}
     rows = []
     for account in items:
         config = mapping.get(account_key(account))
-        if not config:
-            raise ValueError("Navngiv alle konti med configure først.")
+        if not config or not config.get("enabled", False):
+            continue
         continuation = None
         seen = set()
         while True:
@@ -198,6 +248,7 @@ def sync(start, apply):
     if not apply:
         print("Forhåndsvisning. Ingen data gemt. Brug --apply for at gemme.")
         return
+    from app.database import get_connection
     inserted = skipped = review = 0
     with get_connection() as connection:
         with connection.cursor() as cursor:
@@ -227,7 +278,7 @@ def sync(start, apply):
 def main():
     parser = argparse.ArgumentParser(description="Hent bogførte posteringer via Enable Banking")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("authorize", "accounts", "configure"):
+    for name in ("authorize", "accounts", "configure", "select"):
         sub.add_parser(name)
     p = sub.add_parser("sync")
     p.add_argument("--from-date", type=date.fromisoformat, default=date.today() - timedelta(days=30))
@@ -240,6 +291,8 @@ def main():
             accounts()
         elif args.command == "configure":
             configure()
+        elif args.command == "select":
+            select_accounts()
         else:
             sync(args.from_date, args.apply)
     except (ValueError, KeyError, OSError) as exc:

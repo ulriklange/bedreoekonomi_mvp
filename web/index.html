@@ -98,6 +98,16 @@
             <p id="empty-categories" class="empty-state" hidden>Der er ingen udgifter i denne måned endnu.</p>
           </section>
 
+          <section class="content-card" aria-labelledby="review-heading">
+            <div class="section-heading">
+              <div><p class="eyebrow">POSTERINGER</p><h2 id="review-heading">Gennemgå kategorier</h2></div>
+              <button id="review-refresh" type="button">Opdatér</button>
+            </div>
+            <p class="reporting-note">Vælg en kategori og gem den på hver postering. Ændringer gemmes i Lakebase.</p>
+            <p id="review-status" role="status"></p>
+            <div id="review-list"></div>
+            <button id="review-next" type="button" hidden>Vis flere</button>
+          </section>
           <p id="excluded-note" class="excluded-note" hidden></p>
         </section>
       </main>

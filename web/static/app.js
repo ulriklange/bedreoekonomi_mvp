@@ -310,3 +310,63 @@ monthPicker.addEventListener("change", loadMonth);
 billsSort.addEventListener("change", renderUpcomingBills);
 loadMonth();
 loadUpcomingBills();
+
+
+let reviewOffset = 0;
+const reviewList = document.querySelector("#review-list");
+const reviewStatus = document.querySelector("#review-status");
+const reviewNext = document.querySelector("#review-next");
+async function loadReview(reset = true) {
+  if (reset) {
+    reviewOffset = 0;
+    reviewList.replaceChildren();
+  }
+  reviewStatus.textContent = "Henter posteringer…";
+  reviewNext.hidden = true;
+  try {
+    const categories = await requestJson("/categories");
+    const rows = await requestJson(`/transactions/uncategorized?limit=50&offset=${reviewOffset}`);
+    for (const row of rows) {
+      const line = document.createElement("div");
+      line.className = "review-row";
+      const label = document.createElement("span");
+      label.textContent = `${formatDate(row.date)} · ${row.merchant} · ${row.account_name || ""} · ${formatAmount(row.amount)}`;
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", "Kategori for " + row.merchant);
+      select.add(new Option("Vælg kategori", ""));
+      for (const category of categories) {
+        if (category !== "Ingen kategori") select.add(new Option(category, category));
+      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Gem";
+      button.disabled = true;
+      select.addEventListener("change", () => { button.disabled = !select.value; });
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const result = await fetch(`/transactions/${row.id}/category?category=${encodeURIComponent(select.value)}`, { method: "PATCH" });
+          if (!result.ok) throw new Error("Kunne ikke gemme kategorien.");
+          line.remove();
+          reviewOffset = Math.max(0, reviewOffset - 1);
+          loadMonth();
+          loadUpcomingBills();
+          reviewStatus.textContent = "Kategori gemt.";
+        } catch (error) {
+          reviewStatus.textContent = error.message;
+          button.disabled = false;
+        }
+      });
+      line.append(label, select, button);
+      reviewList.append(line);
+    }
+    reviewOffset += rows.length;
+    reviewNext.hidden = rows.length < 50;
+    reviewStatus.textContent = reviewList.children.length ? "Vælg og gem kategorier." : "Ingen posteringer afventer kategorisering.";
+  } catch (error) {
+    reviewStatus.textContent = error.message;
+  }
+}
+document.querySelector("#review-refresh").addEventListener("click", () => loadReview());
+reviewNext.addEventListener("click", () => loadReview(false));
+loadReview();

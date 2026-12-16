@@ -14,12 +14,20 @@ let currentSummary = null;
 // Python Workers use synchronous database operations. Keep requests from this
 // dashboard sequential until the response body has been consumed.
 let requestQueue = Promise.resolve();
-function requestJson(url) {
+function requestJson(url, options = {}) {
   const request = requestQueue.then(async () => {
-    const response = await fetch(url);
-    const body = await response.json().catch(() => ({}));
+    const response = await fetch(url, options);
+    const text = await response.text();
+    let body;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      throw new Error(response.ok
+        ? "API'en returnerede et uventet svar. Kontrollér dit login."
+        : `API'en svarede med status ${response.status}.`);
+    }
     if (!response.ok) {
-      throw new Error(body.detail || `API'en svarede med status ${response.status}`);
+      throw new Error(typeof body?.detail === "string" ? body.detail : `API'en svarede med status ${response.status}`);
     }
     return body;
   });
@@ -245,7 +253,9 @@ async function loadMonth() {
       ? result.income_seasonal
         ? `Gennemsnit fra samme måned i ${result.income_months_used} tidligere år`
         : `Gennemsnit fra ${result.income_months_used} historiske måneder (første måned udeladt)`
-      : "Registreret i den valgte måned";
+      : (Number(summary.excluded_from_budget?.income_total || 0) > 0
+        ? `Derudover ${formatAmount(summary.excluded_from_budget.income_total)} i indbetalinger uden for budgettet. Gennemgå kategorier.`
+        : "Registreret i den valgte måned");
     document.querySelector("#income-label").textContent = isForecast ? "Prognose indtægter" : "Indtægter";
     document.querySelector("#expense-label").textContent = isForecast ? "Prognose udgifter" : "Udgifter";
     document.querySelector("#net-label").textContent = isForecast ? "Prognose netto" : "Netto";
@@ -345,8 +355,7 @@ async function loadReview(reset = true) {
       button.addEventListener("click", async () => {
         button.disabled = true;
         try {
-          const result = await fetch(`/transactions/${row.id}/category?category=${encodeURIComponent(select.value)}`, { method: "PATCH" });
-          if (!result.ok) throw new Error("Kunne ikke gemme kategorien.");
+          await requestJson(`/transactions/${row.id}/category?category=${encodeURIComponent(select.value)}`, { method: "PATCH" });
           line.remove();
           reviewOffset = Math.max(0, reviewOffset - 1);
           loadMonth();

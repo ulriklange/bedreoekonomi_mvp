@@ -35,7 +35,7 @@ async function showRules() {
 async function initRules() {
   try {
     const categories = await ruleRequest("/categories");
-    for (const category of categories) {
+    for (const category of sortCategories(categories)) {
       if (!category.startsWith("Ingen kategori")) ruleCategory.add(new Option(category, category));
     }
     await showRules();
@@ -72,4 +72,9 @@ ruleApply.addEventListener("click", async () => {
   } catch (error) { ruleStatus.textContent = error.message; }
   finally { ruleApply.disabled = false; }
 });
-initRules();
+document.querySelector("#rules-panel").addEventListener("toggle", function () {
+  if (this.open && !this.dataset.initialized) {
+    this.dataset.initialized = "true";
+    initRules();
+  }
+});

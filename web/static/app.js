@@ -44,6 +44,9 @@ const danishCurrency = new Intl.NumberFormat("da-DK", {
 
 const formatAmount = (value) => danishCurrency.format(Number(value || 0));
 
+const categoryCollator = new Intl.Collator("da-DK", { sensitivity: "base" });
+const sortCategories = (categories) => [...categories].sort(categoryCollator.compare);
+
 function formatMonth(year, month) {
   return new Intl.DateTimeFormat("da-DK", { month: "long", year: "numeric" })
     .format(new Date(year, month - 1, 1));
@@ -344,8 +347,8 @@ async function loadReview(reset = true) {
       const select = document.createElement("select");
       select.setAttribute("aria-label", "Kategori for " + row.merchant);
       select.add(new Option("Vælg kategori", ""));
-      for (const category of categories) {
-        if (category !== "Ingen kategori") select.add(new Option(category, category));
+      for (const category of sortCategories(categories)) {
+        if (!category.startsWith("Ingen kategori")) select.add(new Option(category, category));
       }
       const button = document.createElement("button");
       button.type = "button";
@@ -378,4 +381,9 @@ async function loadReview(reset = true) {
 }
 document.querySelector("#review-refresh").addEventListener("click", () => loadReview());
 reviewNext.addEventListener("click", () => loadReview(false));
-loadReview();
+document.querySelector("#review-panel").addEventListener("toggle", function () {
+  if (this.open && !this.dataset.initialized) {
+    this.dataset.initialized = "true";
+    loadReview();
+  }
+});

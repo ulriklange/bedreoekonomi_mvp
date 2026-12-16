@@ -220,7 +220,9 @@ def sync(start, apply):
     manual_rules = read_json(RULES, [])
     if not any(mapping.get(account_key(a), {}).get("enabled", False) for a in items):
         raise ValueError("Vælg konti med kommandoen select først.")
-    rules = {"manual": manual_rules, "history": load_category_history()}
+    from app.category_rules import list_rules
+    saved_rules = [{"contains": r["pattern"], "category": r["category"]} for r in list_rules()]
+    rules = {"manual": saved_rules + manual_rules, "history": load_category_history()}
     rows = []
     for account in items:
         config = mapping.get(account_key(account))

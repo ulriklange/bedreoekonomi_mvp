@@ -1,4 +1,5 @@
 import asyncio
+from pydantic import BaseModel, Field
 from calendar import monthrange
 from datetime import date
 from pathlib import Path
@@ -16,7 +17,12 @@ from .schemas import (
     UpcomingBills,
     category_hierarchy,
 )
-from . import transactions_repository
+from . import transactions_repository, category_rules
+
+
+class CategoryRuleInput(BaseModel):
+    pattern: str = Field(min_length=1, max_length=120)
+    category: BankCategory
 
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -48,7 +54,7 @@ class CloudflareDatabaseBindingsMiddleware:
         token = set_worker_env(worker_env)
         try:
             path = scope.get("path", "")
-            uses_database = path.startswith(("/transactions", "/forecast/"))
+            uses_database = path.startswith(("/transactions", "/forecast/", "/category-rules"))
             if worker_env is not None and uses_database:
                 async with _worker_db_lock:
                     await self.app(scope, receive, send)
@@ -247,6 +253,31 @@ async def get_upcoming_bills(
     return transactions_repository.find_upcoming_bills(
         as_of or date.today(), days_ahead
     )
+
+
+@app.get("/category-rules")
+async def get_category_rules():
+    return category_rules.list_rules()
+
+
+@app.post("/category-rules")
+async def create_category_rule(rule: "CategoryRuleInput"):
+    try:
+        return category_rules.add_rule(rule.pattern, rule.category)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.delete("/category-rules/{rule_id}")
+async def remove_category_rule(rule_id: int):
+    if not category_rules.delete_rule(rule_id):
+        raise HTTPException(status_code=404, detail="Reglen findes ikke.")
+    return {"ok": True}
+
+
+@app.post("/category-rules/apply")
+async def apply_category_rules(confirm: bool = False):
+    return category_rules.apply_rules(confirm)
 
 
 @app.get("/transactions/uncategorized", response_model=list[Transaction])

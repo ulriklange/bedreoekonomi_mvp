@@ -7,6 +7,7 @@
     <title>Bedre Økonomi</title>
     <link rel="stylesheet" href="/static/styles.css" />
     <script src="/static/app.js" defer></script>
+    <script src="/static/rules.js" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -98,6 +99,19 @@
             <p id="empty-categories" class="empty-state" hidden>Der er ingen udgifter i denne måned endnu.</p>
           </section>
 
+          <section class="content-card" aria-labelledby="rules-heading">
+            <div class="section-heading"><div><p class="eyebrow">AUTOMATISK KATEGORISERING</p><h2 id="rules-heading">Kategoriregler</h2></div></div>
+            <p class="reporting-note">En regel matcher tekst i modtagernavnet. Regler bruges ved næste bankimport.</p>
+            <form id="rule-form" class="review-row">
+              <label>Tekst at finde <input id="rule-pattern" required maxlength="120" placeholder="Fx NETTO"></label>
+              <label>Kategori <select id="rule-category" required></select></label>
+              <button type="submit">Tilføj regel</button>
+            </form>
+            <div id="rule-list"></div>
+            <button type="button" id="rule-preview">Find matchende posteringer</button>
+            <button type="button" id="rule-apply" hidden>Anvend på ukategoriserede</button>
+            <p id="rule-status" role="status"></p>
+          </section>
           <section class="content-card" aria-labelledby="review-heading">
             <div class="section-heading">
               <div><p class="eyebrow">POSTERINGER</p><h2 id="review-heading">Gennemgå kategorier</h2></div>

@@ -689,6 +689,26 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     )
 
 
+def list_uncategorized(limit: int, offset: int) -> list[Transaction]:
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT id, merchant, amount, transaction_date, main_category, category, account_name "
+            "FROM transactions WHERE category = %s ORDER BY transaction_date DESC, id DESC LIMIT %s OFFSET %s",
+            (BankCategory.UNCATEGORIZED.value, limit, offset),
+        ).fetchall()
+    return [_to_transaction(row) for row in rows]
+
+
+def categorize_transaction(transaction_id: int, category: BankCategory) -> Transaction | None:
+    with get_connection() as connection:
+        row = connection.execute(
+            "UPDATE transactions SET category = %s, main_category = %s WHERE id = %s "
+            "RETURNING id, merchant, amount, transaction_date, main_category, category, account_name",
+            (category.value, CATEGORY_PARENTS[category], transaction_id),
+        ).fetchone()
+    return _to_transaction(row) if row else None
+
+
 def get_transaction(transaction_id: int) -> Transaction | None:
     with get_connection() as connection:
         row = connection.execute(

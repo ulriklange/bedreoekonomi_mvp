@@ -11,6 +11,22 @@ let upcomingBills = [];
 let upcomingBillsLoaded = false;
 let currentSummary = null;
 
+// Python Workers use synchronous database operations. Keep requests from this
+// dashboard sequential until the response body has been consumed.
+let requestQueue = Promise.resolve();
+function requestJson(url) {
+  const request = requestQueue.then(async () => {
+    const response = await fetch(url);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body.detail || `API'en svarede med status ${response.status}`);
+    }
+    return body;
+  });
+  requestQueue = request.catch(() => {});
+  return request;
+}
+
 const danishCurrency = new Intl.NumberFormat("da-DK", {
   style: "currency",
   currency: "DKK",
@@ -162,9 +178,7 @@ async function loadUpcomingBills() {
   const billsTotal = document.querySelector("#bills-total");
   billsError.hidden = true;
   try {
-    const response = await fetch("/forecast/upcoming-bills");
-    if (!response.ok) throw new Error(`API'en svarede med status ${response.status}`);
-    const result = await response.json();
+    const result = await requestJson("/forecast/upcoming-bills");
     upcomingBills = result.bills;
     upcomingBillsLoaded = true;
     billsTotal.textContent = `Ca. ${formatAmount(result.estimated_total)}`;
@@ -197,12 +211,7 @@ async function loadMonth() {
     const url = isForecast
       ? `/forecast/monthly?forecast_year=${year}&forecast_month=${month}&history_from=${historyFrom}&history_to=${historyTo}`
       : `/transactions/summary?year=${year}&month=${month}`;
-    const response = await fetch(url);
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({}));
-      throw new Error(detail.detail || `API'en svarede med status ${response.status}`);
-    }
-    const result = await response.json();
+    const result = await requestJson(url);
     const summary = isForecast
       ? {
           ...result,

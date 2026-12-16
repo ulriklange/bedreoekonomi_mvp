@@ -98,6 +98,30 @@ async def static_asset(asset_path: str, request: Request) -> FileResponse | Resp
     return FileResponse(asset_file)
 
 
+@app.get("/bank/callback", include_in_schema=False)
+async def bank_callback() -> Response:
+    # The local sync tool verifies state and exchanges the code for a session.
+    return Response(
+        content="<!doctype html><html lang='da'><meta charset='utf-8'>"
+        "<title>Bankgodkendelse</title><h1>Bankgodkendelse afsluttet</h1>"
+        "<p>Kopiér hele adressen fra browserens adresselinje til det lokale bankværktøj. "
+        "Luk derefter fanen. Del ikke adressen med andre.</p></html>",
+        media_type="text/html",
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"},
+    )
+
+@app.get("/privacy", include_in_schema=False, response_model=None)
+async def privacy_page(request: Request) -> FileResponse | Response:
+    response = await _worker_asset(request, "privacy.html")
+    return response if response is not None else FileResponse(WEB_DIR / "privacy.html")
+
+
+@app.get("/terms", include_in_schema=False, response_model=None)
+async def terms_page(request: Request) -> FileResponse | Response:
+    response = await _worker_asset(request, "terms.html")
+    return response if response is not None else FileResponse(WEB_DIR / "terms.html")
+
 @app.get("/health", tags=["system"])
 async def health_check() -> dict[str, str]:
     return {"status": "ok"}

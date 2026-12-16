@@ -79,3 +79,16 @@ python -m scripts.import_bank_csv "C:\Users\ulrik\Downloads\din-fil.csv" --previ
 ```
 
 Når forhåndsvisningen melder, at alle rækker er gyldige, kan filen synkroniseres med `--apply`. Importen opretter et fingeraftryk ud fra kontonummer, dato, tekst, beløb og saldo, men råt kontonummer og saldo gemmes ikke. Første synkronisering matcher de eksisterende rækker fra den oprindelige import og tilføjer fingeraftryk og konto-oplysninger til dem. Senere synkroniseringer springer uændrede rækker over, tilføjer nye og opdaterer kontooplysninger og hoved- og underkategori, hvis banken har ændret kategoriseringen. Kategoriskift vises også i terminalen. En manuel kategorirettelse i appen bliver derfor overskrevet næste gang CSV'en synkroniseres med bankens kategori.
+
+## Bankforbindelse med Enable Banking
+
+Bankhentning køres lokalt. Værktøjet bruger kun kontooplysninger og kan ikke iværksætte betalinger. Det kræver samtykke hos banken. Tilgængelige konti og historik afhænger af banken. Den lokale nøgle må aldrig lægges i Git.
+
+1. Deploy først siden med `/bank/callback`, `/privacy` og `/terms`. Enable Banking kan kræve offentligt tilgængelige privatlivs- og vilkårssider. Hvis nødvendigt, opret en særskilt Access-regel, der kun tillader disse to stier. Kontrollér at resten af appen og API'et stadig kræver login. Ret kontaktoplysninger på privatlivssiden efter behov.
+2. Registrér Production i Enable Banking med returadressen `https://bedre-oekonomi.ulrikh87.workers.dev/bank/callback`. Gem den private PEM-nøgle uden for projektet. Aktivér appen ved at forbinde dine egne konti i kontrolpanelet.
+3. Tilføj `ENABLE_BANKING_APP_ID` og `ENABLE_BANKING_KEY_FILE` (fuld sti til PEM-filen) i din lokale `user.env`. Installer de lokale krav med `python -m pip install -r requirements-local.txt`.
+4. Kør `python -m scripts.sync_enable_banking authorize`. Godkend hos banken, og indsæt returadressen i den skjulte terminalprompt. Adressen indeholder en engangskode og må ikke deles. Cloudflare kan registrere URL'er i logs, så begræns logadgang og opbevaring.
+5. Kør `python -m scripts.sync_enable_banking configure`. Navngiv hver konto som i CSV-importen og angiv kontonummeret i samme format som i CSV. Kun en hash af nummeret gemmes i konfigurationen.
+6. Kør `python -m scripts.sync_enable_banking sync --from-date 2026-01-01` for forhåndsvisning. Tilføj `--apply` for at gemme. Datoen kan tilpasses. Bogførte posteringer uden stabil reference afvises. Mulige dubletter fra CSV springes over til manuel afstemning.
+
+Kontodata og kategoriregler ligger som standard i `~/.bedre-oekonomi-bank/`. Ukendte posteringer får kategorien `Ingen kategori` og udelades fra budgettotalerne. For automatisk kategorisering kan `categories.json` i mappen indeholde en liste som `[{"contains":"NETTO","category":"Dagligvarer"}]`. Reglerne afprøves i rækkefølge. Gennemgå resultaterne før import. Forny bankgodkendelsen, når samtykket udløber. Hentning køres på kommando og har ingen planlagt baggrundskørsel endnu.

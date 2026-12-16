@@ -1,4 +1,3 @@
-import asyncio
 from pydantic import BaseModel, Field
 from calendar import monthrange
 from datetime import date
@@ -36,11 +35,9 @@ app = FastAPI(
 )
 
 
-_worker_db_lock = asyncio.Lock()
-
 
 class CloudflareDatabaseBindingsMiddleware:
-    """Keep Worker bindings and the database lock for the full ASGI request."""
+    """Keep Worker bindings scoped to the full ASGI request."""
 
     def __init__(self, app):
         self.app = app
@@ -53,13 +50,9 @@ class CloudflareDatabaseBindingsMiddleware:
         worker_env = scope.get("env")
         token = set_worker_env(worker_env)
         try:
-            path = scope.get("path", "")
-            uses_database = path.startswith(("/transactions", "/forecast/", "/category-rules"))
-            if worker_env is not None and uses_database:
-                async with _worker_db_lock:
-                    await self.app(scope, receive, send)
-            else:
-                await self.app(scope, receive, send)
+            # Bindings belong to this request. A global asyncio lock can
+            # await work owned by another Worker request.
+            await self.app(scope, receive, send)
         finally:
             reset_worker_env(token)
 

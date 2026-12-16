@@ -5,11 +5,8 @@ const ruleList = document.querySelector("#rule-list");
 const ruleStatus = document.querySelector("#rule-status");
 const ruleApply = document.querySelector("#rule-apply");
 
-async function ruleRequest(url, options = {}) {
-  const response = await fetch(url, options);
-  const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Forespørgslen mislykkedes.");
-  return data;
+function ruleRequest(url, options = {}) {
+  return requestJson(url, options);
 }
 async function showRules() {
   const rules = await ruleRequest("/category-rules");

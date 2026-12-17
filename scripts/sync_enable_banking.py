@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 import secrets
+import subprocess
 from datetime import datetime, timedelta, timezone, date
 from decimal import Decimal
 from urllib.parse import urlencode, urlparse, parse_qs
@@ -277,10 +278,59 @@ def sync(start, apply):
     print(f"Gemt {inserted}, kendte {skipped}, mulige CSV-dubletter til manuel kontrol {review}.")
 
 
+def publish_worker_secrets():
+    """Send the local bank setup to Wrangler over stdin; never write a secret file."""
+    app_id = os.environ.get("ENABLE_BANKING_APP_ID")
+    key_path = os.environ.get("ENABLE_BANKING_KEY_FILE")
+    if not app_id or not key_path:
+        raise ValueError("Angiv ENABLE_BANKING_APP_ID og ENABLE_BANKING_KEY_FILE i user.env.")
+    private_key = Path(key_path).read_text(encoding="utf-8")
+    session = read_json(SESSION, {})
+    mapping = read_json(MAPPING, {})
+    selected = []
+    for account in session.get("accounts", []):
+        config = mapping.get(account_key(account), {})
+        if config.get("enabled"):
+            if not config.get("account_ref") or not config.get("name"):
+                raise ValueError("En valgt konto mangler navn eller lokal kontoidentifikation. Kør configure først.")
+            selected.append({
+                "uid": account["uid"],
+                "account_ref": config["account_ref"],
+                "name": config["name"],
+            })
+    if not selected:
+        raise ValueError("Vælg først konti med kommandoen select.")
+    secret_values = {
+        "ENABLE_BANKING_APP_ID": app_id,
+        "ENABLE_BANKING_PRIVATE_KEY": private_key,
+        "ENABLE_BANKING_ACCOUNTS": json.dumps(selected, ensure_ascii=False),
+    }
+    try:
+        result = subprocess.run(
+            "npx wrangler secret bulk",
+            cwd=ROOT,
+            input=json.dumps(secret_values, ensure_ascii=False),
+            text=True,
+            shell=True,
+            capture_output=True,
+            check=False,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError("Cloudflare svarede ikke inden for to minutter. Kontrollér Wrangler-login og prøv igen.") from None
+    except OSError:
+        raise ValueError("Kunne ikke starte Wrangler. Installér projektets npm-pakker først.") from None
+    if result.returncode:
+        # Do not echo Wrangler output: keep secret values and account metadata out of the terminal log.
+        raise ValueError("Cloudflare afviste opsætningen. Kontrollér Wrangler-login og Workerens navn.")
+    print(f"Bankopsætning sendt sikkert til Cloudflare for {len(selected)} valgte konti.")
+    print("Wrangler aktiverede en ny Worker-version. Banknøglen blev ikke skrevet til en fil i projektet.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Hent bogførte posteringer via Enable Banking")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("authorize", "accounts", "configure", "select"):
+    for name in ("authorize", "accounts", "configure", "select", "worker-secrets"):
         sub.add_parser(name)
     p = sub.add_parser("sync")
     p.add_argument("--from-date", type=date.fromisoformat, default=date.today() - timedelta(days=30))
@@ -295,6 +345,8 @@ def main():
             configure()
         elif args.command == "select":
             select_accounts()
+        elif args.command == "worker-secrets":
+            publish_worker_secrets()
         else:
             sync(args.from_date, args.apply)
     except (ValueError, KeyError, OSError) as exc:

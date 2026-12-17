@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from calendar import monthrange
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
@@ -17,11 +18,31 @@ from .schemas import (
     category_hierarchy,
 )
 from . import transactions_repository, category_rules
+from .enable_banking_sync import EnableBankingSyncError, sync_enable_banking
 
 
 class CategoryRuleInput(BaseModel):
     pattern: str = Field(min_length=1, max_length=120)
     category: BankCategory
+
+
+class BulkCategoryInput(BaseModel):
+    transaction_ids: list[int] = Field(min_length=1, max_length=200)
+    category: BankCategory
+
+    @field_validator("transaction_ids")
+    @classmethod
+    def unique_transaction_ids(cls, values: list[int]) -> list[int]:
+        if any(value < 1 for value in values):
+            raise ValueError("Transaction id must be positive")
+        return list(dict.fromkeys(values))
+
+    @field_validator("category")
+    @classmethod
+    def selectable_category(cls, value: BankCategory) -> BankCategory:
+        if value in (BankCategory.UNCATEGORIZED, BankCategory.UNCATEGORIZED_TRANSFER):
+            raise ValueError("Vælg en konkret kategori")
+        return value
 
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -110,6 +131,17 @@ async def bank_callback() -> Response:
                  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"},
     )
 
+
+@app.post("/bank/sync", tags=["bank"])
+async def sync_bank_now(request: Request) -> dict:
+    worker_env = request.scope.get("env")
+    if worker_env is None:
+        raise HTTPException(status_code=503, detail="Bankhentning kan kun startes fra den aktive Worker.")
+    try:
+        return await sync_enable_banking(worker_env)
+    except EnableBankingSyncError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
 @app.get("/privacy", include_in_schema=False, response_model=None)
 async def privacy_page(request: Request) -> FileResponse | Response:
     response = await _worker_asset(request, "privacy.html")
@@ -151,6 +183,19 @@ async def list_transactions(
 ) -> list[Transaction]:
     category_name = category.value if category is not None else None
     return transactions_repository.list_transactions(category_name)
+
+
+@app.get("/transactions/month", response_model=list[Transaction], tags=["transactions"])
+async def get_month_transactions(
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    kind: Literal["income", "expense", "all"] = Query(default="all"),
+    category: BankCategory | None = Query(default=None),
+    main_category: str | None = Query(default=None, max_length=80),
+) -> list[Transaction]:
+    return transactions_repository.list_month_transactions(
+        year, month, kind, category, main_category
+    )
 
 
 @app.get(
@@ -241,7 +286,7 @@ async def get_monthly_forecast(
 )
 async def get_upcoming_bills(
     as_of: date | None = Query(default=None),
-    days_ahead: int = Query(default=45, ge=1, le=120),
+    days_ahead: int = Query(default=30, ge=1, le=30),
 ) -> UpcomingBills:
     return transactions_repository.find_upcoming_bills(
         as_of or date.today(), days_ahead
@@ -279,12 +324,25 @@ async def uncategorized_transactions(limit: int = Query(default=50, ge=1, le=200
     return transactions_repository.list_uncategorized(limit, offset)
 
 
+@app.get("/transactions/uncategorized/count")
+async def uncategorized_transaction_count() -> dict[str, int]:
+    return {"count": transactions_repository.count_uncategorized()}
+
+
 @app.patch("/transactions/{transaction_id}/category", response_model=Transaction)
 async def set_transaction_category(transaction_id: int, category: BankCategory) -> Transaction:
     result = transactions_repository.categorize_transaction(transaction_id, category)
     if result is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
     return result
+
+
+@app.patch("/transactions/categories")
+async def set_categories_for_transactions(payload: BulkCategoryInput) -> dict[str, int]:
+    updated = transactions_repository.categorize_transactions(
+        payload.transaction_ids, payload.category
+    )
+    return {"updated": updated}
 
 
 @app.get(

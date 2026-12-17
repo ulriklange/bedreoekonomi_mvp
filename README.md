@@ -53,7 +53,7 @@ Importen omfatter bankens indtægtskategorier `Anden indtægt`, `Løn, dagpenge 
 
 `GET /forecast/monthly?forecast_year=2026&forecast_month=12&history_from=2024-01-01&history_to=2026-10-31` beregner først gennemsnittet for samme kalendermåned i de tidligere år, så fx et decemberforecast bygger på tidligere decembermåneder. Hvis historikken ikke indeholder den valgte kalendermåned, falder beregningen tilbage på gennemsnittet af hele historikperioden. I weboversigten bruges de seneste tre kalenderår frem til seneste afsluttede måned. Historikken skal bestå af mindst tre hele kalendermåneder. Første historikmåned udelades fra indtægtsgennemsnittet, da der kan mangle løn bogført sidst i måneden før historikperioden. Indtægter summeres først pr. rapportmåned på tværs af konti, og kun kategorierne `Offentlige ydelser` og `Løn, dagpenge og pension` indgår. Måneder uden posteringer tæller med som nul. Store enkeltudgifter kan udelades, hvis de ligger markant over kategorihistorien; hvis en underkategori har færre end fem udgifter, bruges hovedkategoriens udgifter som sammenligningsgrundlag. De udeladte poster returneres som `excluded_one_off_expenses` med beløbsgrænsen; de faktiske månedsrapporter og posteringer ændres ikke. Prognosen tager ikke højde for kendte fremtidige regninger.
 
-`GET /forecast/upcoming-bills` leder i de seneste 365 dage efter mindst tre betalinger på samme konto og med samme modtagernavn, hvor alle intervaller er 25–35 dage. Mønstret skal også have en postering i indeværende eller foregående kalendermåned. Den viser et forventet beløb (gennemsnittet af de seneste tre beløb), forventet dato og betalingerne bag estimatet. Som standard vises de næste 45 dage; `days_ahead` kan sættes til 1–120. Det er et mønsterestimat, ikke en bekræftelse på en kommende regning, og første version finder kun månedlige betalinger.
+`GET /forecast/upcoming-bills` leder i de seneste 365 dage efter mindst tre betalinger på samme konto og med samme modtagernavn, hvor alle intervaller er 25–35 dage. Mønstret skal også have en postering i indeværende eller foregående kalendermåned. Den viser et forventet beløb (gennemsnittet af de seneste tre beløb), forventet dato og betalingerne bag estimatet. Prognosevinduet slutter ved månedens sidste dag og er højst 30 dage langt; `days_ahead` kan sættes til 1–30, men forlænges aldrig ind i næste måned. Det er et mønsterestimat, ikke en bekræftelse på en kommende regning, og første version finder kun månedlige betalinger.
 
 ## Cloudflare-deploy
 
@@ -91,4 +91,16 @@ Bankhentning køres lokalt. Værktøjet bruger kun kontooplysninger og kan ikke 
 5. Kør `python -m scripts.sync_enable_banking configure`. Navngiv hver konto som i CSV-importen og angiv kontonummeret i samme format som i CSV. Kun en hash af nummeret gemmes i konfigurationen.
 6. Kør `python -m scripts.sync_enable_banking sync --from-date 2026-01-01` for forhåndsvisning. Tilføj `--apply` for at gemme. Datoen kan tilpasses. Bogførte posteringer uden stabil reference afvises. Mulige dubletter fra CSV springes over til manuel afstemning.
 
-Kontodata og kategoriregler ligger som standard i `~/.bedre-oekonomi-bank/`. Ukendte posteringer får kategorien `Ingen kategori` og udelades fra budgettotalerne. For automatisk kategorisering kan `categories.json` i mappen indeholde en liste som `[{"contains":"NETTO","category":"Dagligvarer"}]`. Reglerne afprøves i rækkefølge. Gennemgå resultaterne før import. Forny bankgodkendelsen, når samtykket udløber. Hentning køres på kommando og har ingen planlagt baggrundskørsel endnu.
+Kontodata og kategoriregler ligger som standard i `~/.bedre-oekonomi-bank/`. Ukendte posteringer får kategorien `Ingen kategori` og udelades fra budgettotalerne. For automatisk kategorisering kan `categories.json` i mappen indeholde en liste som `[{"contains":"NETTO","category":"Dagligvarer"}]`. Reglerne afprøves i rækkefølge. Gennemgå resultaterne før import.
+
+### Daglig bankhentning i Cloudflare
+
+Når Worker-koden er deployet, henter Cloudflare automatisk posteringer fra de valgte konti kl. 07, 12 og 15 dansk tid. Cron-tider i Cloudflare angives i UTC; konfigurationen indeholder derfor seks mulige kørsler og Worker’en springer over dem, der ikke svarer til de tre danske tidspunkter efter skift mellem sommer- og vintertid. Den bruger et rullende overlap på 30 dage og stabile bankreferencer for at undgå at importere samme postering igen.
+
+Efter lokal `authorize`, `configure` og `select` køres kommandoen nedenfor for at sende app-id, PEM-nøgle og valgte konti direkte til Wrangler via stdin. Den skriver ikke hemmelighederne til en fil i projektet. Wrangler uploader dem som Worker-hemmeligheder og aktiverer en ny version:
+
+```powershell
+python -m scripts.sync_enable_banking worker-secrets
+```
+
+I webappen kan knappen **Hent posteringer fra netbanken** også starte samme import med det samme. API-ruten er beskyttet af Workerens eksisterende Cloudflare Access-login. Efter samtykket udløber, skal bankforbindelsen godkendes igen lokalt, og `worker-secrets` køres igen. Den daglige hentning kører først efter deployment af Worker-koden og opsætning af Cloudflare-hemmelighederne.

@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from statistics import median
@@ -102,6 +103,51 @@ def list_transactions(category: str | None = None) -> list[Transaction]:
     with get_connection() as connection:
         rows = connection.execute(query, parameters).fetchall()
 
+    return [_to_transaction(row) for row in rows]
+
+
+
+def list_month_transactions(
+    year: int,
+    month: int,
+    kind: str = "all",
+    category: BankCategory | None = None,
+    main_category: str | None = None,
+) -> list[Transaction]:
+    start_date = date(year, month, 1)
+    next_month = date(year + (month == 12), month % 12 + 1, 1)
+    amount_filter = {
+        "income": "AND amount > 0",
+        "expense": "AND amount < 0",
+        "all": "",
+    }[kind]
+    category_filter = "AND category = %s" if category is not None else ""
+    main_category_filter = "AND main_category = %s" if main_category is not None else ""
+    query = f"""
+        WITH {REPORT_CLASSIFICATION}
+        SELECT id, merchant, amount, report_date, main_category, category, account_name
+        FROM reported_transactions
+        WHERE report_date >= %s AND report_date < %s
+          AND main_category <> %s
+          AND category <> ALL(%s)
+          {amount_filter}
+          {category_filter}
+          {main_category_filter}
+        ORDER BY report_date DESC, id DESC
+    """
+    parameters = [
+        BankCategory.SALARY_PENSION_INCOME.value,
+        start_date,
+        next_month,
+        EXCLUDED_MAIN_CATEGORY,
+        list(TRANSFER_CATEGORIES),
+    ]
+    if category is not None:
+        parameters.append(category.value)
+    if main_category is not None:
+        parameters.append(main_category)
+    with get_connection() as connection:
+        rows = connection.execute(query, tuple(parameters)).fetchall()
     return [_to_transaction(row) for row in rows]
 
 
@@ -216,6 +262,7 @@ def summarize_month(year: int, month: int) -> TransactionSummary:
 
 def get_monthly_history(from_date: date, to_date: date) -> TransactionHistory:
     """Return calendar-month totals for a requested inclusive date range."""
+    transaction_from = from_date - timedelta(days=5)
     to_date_exclusive = to_date + timedelta(days=1)
     with get_connection() as connection:
         rows = connection.execute(
@@ -229,7 +276,7 @@ def get_monthly_history(from_date: date, to_date: date) -> TransactionHistory:
                    COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0),
                    COALESCE(SUM(amount), 0)
             FROM reported_transactions
-            WHERE transaction_date >= %s - interval '5 days'
+            WHERE transaction_date >= %s
               AND transaction_date < %s
               AND report_date >= %s AND report_date < %s
               AND category <> ALL(%s)
@@ -238,7 +285,7 @@ def get_monthly_history(from_date: date, to_date: date) -> TransactionHistory:
             """,
             (
                 BankCategory.SALARY_PENSION_INCOME.value,
-                from_date,
+                transaction_from,
                 to_date_exclusive,
                 from_date,
                 to_date_exclusive,
@@ -396,6 +443,7 @@ def forecast_monthly(
     income_months = seasonal_income_months or eligible_income_months
     expense_months_used = len(expense_months)
     income_months_used = len(income_months)
+    transaction_from = history_from - timedelta(days=5)
     with get_connection() as connection:
         rows = connection.execute(
             f"""
@@ -403,7 +451,7 @@ def forecast_monthly(
             SELECT transaction_date, merchant, main_category, category, amount,
                    report_date
             FROM reported_transactions
-            WHERE transaction_date >= %s - interval '5 days'
+            WHERE transaction_date >= %s
               AND transaction_date < %s
               AND report_date >= %s AND report_date < %s
               AND main_category <> %s
@@ -412,7 +460,7 @@ def forecast_monthly(
             """,
             (
                 BankCategory.SALARY_PENSION_INCOME.value,
-                history_from,
+                transaction_from,
                 history_to + timedelta(days=1),
                 history_from,
                 history_to + timedelta(days=1),
@@ -580,6 +628,8 @@ def forecast_monthly(
 
 def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     """Estimate monthly recurring expenses from recent transactions."""
+    month_end = date(as_of.year, as_of.month, monthrange(as_of.year, as_of.month)[1])
+    effective_days = max(0, min(days_ahead, 30, (month_end - as_of).days))
     history_start = as_of - timedelta(days=365)
     with get_connection() as connection:
         rows = connection.execute(
@@ -607,7 +657,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
         merchant_key = " ".join(row[2].casefold().split())
         grouped.setdefault((account_key, merchant_key), []).append(row)
 
-    horizon = as_of + timedelta(days=days_ahead)
+    horizon = as_of + timedelta(days=effective_days)
     previous_month_end = date(as_of.year, as_of.month, 1) - timedelta(days=1)
     freshness_start = date(previous_month_end.year, previous_month_end.month, 1)
     bills: list[UpcomingBill] = []
@@ -663,7 +713,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return UpcomingBills(
         as_of=as_of,
-        days_ahead=days_ahead,
+        days_ahead=effective_days,
         estimated_total=estimated_total,
         bills=bills,
     )
@@ -679,6 +729,15 @@ def list_uncategorized(limit: int, offset: int) -> list[Transaction]:
     return [_to_transaction(row) for row in rows]
 
 
+def count_uncategorized() -> int:
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) FROM transactions WHERE category = %s",
+            (BankCategory.UNCATEGORIZED.value,),
+        ).fetchone()
+    return row[0]
+
+
 def categorize_transaction(transaction_id: int, category: BankCategory) -> Transaction | None:
     with get_connection() as connection:
         row = connection.execute(
@@ -687,6 +746,25 @@ def categorize_transaction(transaction_id: int, category: BankCategory) -> Trans
             (category.value, CATEGORY_PARENTS[category], transaction_id),
         ).fetchone()
     return _to_transaction(row) if row else None
+
+
+def categorize_transactions(transaction_ids: list[int], category: BankCategory) -> int:
+    """Apply one category to selected transactions that still need review."""
+    updated = 0
+    with get_connection() as connection:
+        for transaction_id in transaction_ids:
+            row = connection.execute(
+                "UPDATE transactions SET category = %s, main_category = %s "
+                "WHERE id = %s AND category = %s RETURNING id",
+                (
+                    category.value,
+                    CATEGORY_PARENTS[category],
+                    transaction_id,
+                    BankCategory.UNCATEGORIZED.value,
+                ),
+            ).fetchone()
+            updated += row is not None
+    return updated
 
 
 def get_transaction(transaction_id: int) -> Transaction | None:

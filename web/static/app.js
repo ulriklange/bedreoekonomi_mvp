@@ -2,6 +2,8 @@ const monthPicker = document.querySelector("#month-picker");
 const loadingMessage = document.querySelector("#loading-message");
 const errorMessage = document.querySelector("#error-message");
 const dashboardContent = document.querySelector("#dashboard-content");
+const bankSyncButton = document.querySelector("#bank-sync-button");
+const bankSyncStatus = document.querySelector("#bank-sync-status");
 const categoryList = document.querySelector("#category-list");
 const emptyCategories = document.querySelector("#empty-categories");
 const billsList = document.querySelector("#bills-list");
@@ -10,6 +12,21 @@ const billsSort = document.querySelector("#bills-sort");
 let upcomingBills = [];
 let upcomingBillsLoaded = false;
 let currentSummary = null;
+let currentCategoryData = [];
+let currentIsForecast = false;
+let categoryViewMode = "spending";
+const transactionsDialog = document.querySelector("#transactions-dialog");
+const transactionDialogTitle = document.querySelector("#transactions-dialog-title");
+const transactionDialogPeriod = document.querySelector("#transactions-dialog-period");
+const transactionDialogStatus = document.querySelector("#transactions-dialog-status");
+const transactionDialogList = document.querySelector("#transactions-dialog-list");
+const categoryDetailView = document.querySelector("#category-detail-view");
+const detailTransactionList = document.querySelector("#detail-transactions");
+let detailTransactions = [];
+let detailSubcategories = [];
+let activeDetailCategory = null;
+let activeDetailForecast = false;
+let activeDetailFilter = "";
 
 // Python Workers use synchronous database operations. Keep requests from this
 // dashboard sequential until the response body has been consumed.
@@ -66,58 +83,190 @@ function appendText(parent, tagName, className, text) {
 }
 
 function renderCategories(categories, isForecast = false) {
+  currentCategoryData = categories;
+  currentIsForecast = isForecast;
   categoryList.replaceChildren();
+  const budgetEmpty = document.querySelector("#budget-empty");
+  const categoryEmpty = document.querySelector("#empty-categories");
+  const hint = document.querySelector(".category-hint");
+  document.querySelector("#categories-heading").textContent =
+    categoryViewMode === "budget" ? "Budget pr. kategori" : "Forbrug pr. kategori";
+  budgetEmpty.hidden = categoryViewMode !== "budget";
+  hint.textContent = categoryViewMode === "budget"
+    ? "Budgettal kommer senere"
+    : "Tryk på en kategori for detaljer";
+  if (categoryViewMode === "budget") {
+    categoryEmpty.hidden = true;
+    return;
+  }
+
   const visibleCategories = [...categories]
     .filter((category) => Number(category.expense_total) > 0)
     .sort((a, b) => Number(b.expense_total) - Number(a.expense_total));
   const largestExpense = Math.max(1, ...visibleCategories.map((item) => Number(item.expense_total)));
 
-  emptyCategories.hidden = visibleCategories.length > 0;
+  categoryEmpty.hidden = visibleCategories.length > 0;
   for (const category of visibleCategories) {
-    const row = document.createElement("article");
-    row.className = "category-row";
-    const topLine = document.createElement("div");
-    topLine.className = "category-topline";
-    appendText(topLine, "span", "category-name", category.main_category);
-    appendText(topLine, "span", "category-amount", formatAmount(category.expense_total));
-    row.append(topLine);
+    const group = document.createElement("button");
+    group.type = "button";
+    group.className = "category-group";
+    group.setAttribute("aria-label", `Vis ${category.main_category}, ${category.transaction_count} posteringer`);
+    const details = document.createElement("span");
+    details.className = "category-summary-details";
+    appendText(details, "span", "category-name", category.main_category);
+    appendText(details, "span", "category-meta",
+      `${category.transaction_count} ${category.transaction_count === 1 ? "postering" : "posteringer"}`);
+    group.append(details);
+    appendText(group, "span", "category-amount", formatAmount(category.expense_total));
 
-    appendText(
-      row,
-      "p",
-      "category-meta",
-      isForecast
-        ? `Estimerede indtægter ${formatAmount(category.income_total)}`
-        : `${category.transaction_count} posteringer · indtægter ${formatAmount(category.income_total)}`,
-    );
-
-    const track = document.createElement("div");
+    const track = document.createElement("span");
     track.className = "bar-track";
-    track.setAttribute("aria-label", `Udgifter i ${category.main_category}`);
-    const fill = document.createElement("div");
+    track.setAttribute("aria-label", `Forbrug i ${category.main_category}`);
+    const fill = document.createElement("span");
     fill.className = "bar-fill";
     fill.style.width = `${Math.max(2, (Number(category.expense_total) / largestExpense) * 100)}%`;
     track.append(fill);
-    row.append(track);
-
-    if (category.subcategories?.length) {
-      const subcategoryList = document.createElement("div");
-      subcategoryList.className = "subcategory-list";
-      const sortedSubcategories = [...category.subcategories].sort(
-        (a, b) => Number(b.expense_total) - Number(a.expense_total),
-      );
-      for (const subcategory of sortedSubcategories) {
-        const subcategoryRow = document.createElement("div");
-        subcategoryRow.className = "subcategory";
-        appendText(subcategoryRow, "span", "", subcategory.category);
-        appendText(subcategoryRow, "span", "", formatAmount(subcategory.expense_total));
-        subcategoryList.append(subcategoryRow);
-      }
-      row.append(subcategoryList);
-    }
-
-    categoryList.append(row);
+    group.append(track);
+    group.addEventListener("click", () => openCategoryPage(category, isForecast, true));
+    categoryList.append(group);
   }
+}
+
+function renderDetailTransactions() {
+  detailTransactionList.replaceChildren();
+  const rows = activeDetailFilter
+    ? detailTransactions.filter((row) => row.category === activeDetailFilter)
+    : detailTransactions;
+  document.querySelector("#detail-transaction-count").textContent = `${rows.length} ${rows.length === 1 ? "postering" : "posteringer"}`;
+  for (const transaction of rows) {
+    const row = document.createElement("article");
+    row.className = "transaction-row";
+    const details = document.createElement("div");
+    details.className = "transaction-details";
+    appendText(details, "span", "transaction-merchant", transaction.merchant);
+    appendText(details, "span", "transaction-meta", `${formatDate(transaction.date)} · ${transaction.category}`);
+    row.append(details);
+    appendText(row, "span", `transaction-amount ${Number(transaction.amount) > 0 ? "positive" : "negative"}`, formatAmount(transaction.amount));
+    detailTransactionList.append(row);
+  }
+  document.querySelector("#detail-transactions-status").textContent = rows.length
+    ? ""
+    : (activeDetailFilter ? "Ingen posteringer i denne underkategori." : "Ingen posteringer i perioden.");
+}
+
+function setDetailFilter(category) {
+  activeDetailFilter = category;
+  for (const button of document.querySelectorAll("#detail-category-filters button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.category === category));
+  }
+  renderDetailTransactions();
+}
+
+async function openCategoryPage(category, isForecast = false, pushHistory = false) {
+  activeDetailCategory = category;
+  activeDetailForecast = isForecast;
+  activeDetailFilter = "";
+  if (pushHistory) history.pushState({ category: category.main_category }, "", `#kategori/${encodeURIComponent(category.main_category)}`);
+  dashboardContent.hidden = true;
+  categoryDetailView.hidden = false;
+  document.querySelector("#detail-period").textContent = formatMonth(...monthPicker.value.split("-").map(Number));
+  document.querySelector("#category-detail-title").textContent = category.main_category;
+  document.querySelector("#detail-count").textContent = `${category.transaction_count} ${category.transaction_count === 1 ? "postering" : "posteringer"} i perioden`;
+  document.querySelector("#detail-total").textContent = formatAmount(category.expense_total);
+  const income = Number(category.income_total || 0);
+  const incomeElement = document.querySelector("#detail-income");
+  incomeElement.hidden = income <= 0;
+  incomeElement.textContent = income > 0 ? `Indtægter i kategorien  +${formatAmount(income)}` : "";
+  detailSubcategories = [...(category.subcategories || [])]
+    .filter((item) => Number(item.expense_total) > 0 || Number(item.income_total) > 0)
+    .sort((a, b) => Number(b.expense_total) - Number(a.expense_total));
+  const bar = document.querySelector("#detail-distribution-bar");
+  const legend = document.querySelector("#detail-subcategory-list");
+  bar.replaceChildren(); legend.replaceChildren();
+  const expenseTotal = Math.max(0, Number(category.expense_total || 0));
+  const colors = ["#4c9a73", "#e2ae53", "#6e91ba", "#9c7abd", "#d17d68"];
+  detailSubcategories.forEach((item, index) => {
+    const value = Number(item.expense_total || 0);
+    if (value > 0) {
+      const segment = document.createElement("span");
+      segment.style.width = `${(value / expenseTotal) * 100}%`;
+      segment.style.backgroundColor = colors[index % colors.length];
+      bar.append(segment);
+    }
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "detail-subcategory";
+    row.dataset.category = item.category;
+    row.setAttribute("aria-pressed", "false");
+    row.addEventListener("click", () => setDetailFilter(item.category));
+    const label = document.createElement("span"); label.className = "detail-subcategory-label";
+    const dot = document.createElement("i"); dot.style.backgroundColor = colors[index % colors.length]; dot.setAttribute("aria-hidden", "true");
+    label.append(dot, document.createTextNode(item.category)); row.append(label);
+    const values = document.createElement("span"); values.className = "detail-subcategory-values";
+    appendText(values, "strong", "", formatAmount(value > 0 ? value : item.income_total));
+    appendText(values, "small", "", `${expenseTotal > 0 ? ((value / expenseTotal) * 100).toLocaleString("da-DK", { maximumFractionDigits: 1 }) : "0"} %`);
+    row.append(values); legend.append(row);
+  });
+  const filters = document.querySelector("#detail-category-filters");
+  filters.replaceChildren();
+  const options = ["", ...detailSubcategories.map((item) => item.category)];
+  options.forEach((categoryName, index) => {
+    const button = document.createElement("button");
+    button.type = "button"; button.dataset.category = categoryName;
+    button.textContent = index === 0 ? "Alle" : categoryName;
+    button.setAttribute("aria-pressed", String(index === 0));
+    button.addEventListener("click", () => setDetailFilter(categoryName));
+    filters.append(button);
+  });
+  detailTransactions = [];
+  detailTransactionList.replaceChildren();
+  document.querySelector("#detail-transaction-count").textContent = "";
+  if (isForecast) {
+    document.querySelector("#detail-transactions-status").textContent = "Prognosevisning: faktiske posteringer vises, når perioden er afsluttet.";
+  } else {
+    document.querySelector("#detail-transactions-status").textContent = "Henter posteringer…";
+    const [year, month] = monthPicker.value.split("-").map(Number);
+    try {
+      detailTransactions = await requestJson(`/transactions/month?year=${year}&month=${month}&kind=all&main_category=${encodeURIComponent(category.main_category)}`);
+      renderDetailTransactions();
+    } catch (error) {
+      document.querySelector("#detail-transactions-status").textContent = `Kunne ikke hente posteringer. ${error.message}`;
+    }
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function showDashboardFromCategory() {
+  categoryDetailView.hidden = true;
+  dashboardContent.hidden = false;
+  activeDetailCategory = null;
+  if (location.hash.startsWith("#kategori/")) history.replaceState({}, "", location.pathname + location.search);
+}
+
+function showCategoryFromHash() {
+  if (!location.hash.startsWith("#kategori/")) return false;
+  const name = decodeURIComponent(location.hash.slice("#kategori/".length));
+  const category = currentCategoryData.find((item) => item.main_category === name);
+  if (!category) return false;
+  openCategoryPage(category, currentIsForecast, false);
+  return true;
+}
+
+document.querySelector("#category-detail-back").addEventListener("click", () => {
+  if (location.hash.startsWith("#kategori/")) history.back();
+  else showDashboardFromCategory();
+});
+window.addEventListener("popstate", () => {
+  if (!showCategoryFromHash()) showDashboardFromCategory();
+});
+
+function setCategoryView(mode) {
+  categoryViewMode = mode;
+  const spendingButton = document.querySelector("#view-spending");
+  const budgetButton = document.querySelector("#view-budget");
+  spendingButton.setAttribute("aria-pressed", String(mode === "spending"));
+  budgetButton.setAttribute("aria-pressed", String(mode === "budget"));
+  renderCategories(currentCategoryData, currentIsForecast);
 }
 
 function renderUpcomingBills() {
@@ -181,7 +330,67 @@ function renderAvailableAmount() {
   amountElement.classList.toggle("positive", available >= 0);
   card.hidden = false;
   card.querySelector(".card-footnote").textContent =
-    `Efter forventede faste betalinger resten af måneden (til og med ${finalDay}.).`;
+    `Efter faste betalinger til og med ${finalDay}.`;
+}
+
+function showTransactionDialog(title, period, status) {
+  transactionDialogTitle.textContent = title;
+  transactionDialogPeriod.textContent = period;
+  transactionDialogStatus.textContent = status;
+  transactionDialogList.replaceChildren();
+  transactionsDialog.showModal();
+}
+
+async function openMonthTransactions(kind, category = null) {
+  const [year, month] = monthPicker.value.split("-").map(Number);
+  if (!year || !month) return;
+  const title = category || (kind === "income" ? "Indtægter"
+    : kind === "expense" ? "Udgifter" : "Månedens posteringer");
+  showTransactionDialog(title, formatMonth(year, month), "Henter posteringer…");
+  try {
+    const categoryQuery = category ? `&category=${encodeURIComponent(category)}` : "";
+    const rows = await requestJson(`/transactions/month?year=${year}&month=${month}&kind=${kind}${categoryQuery}`);
+    transactionDialogList.replaceChildren();
+    transactionDialogStatus.textContent = rows.length
+      ? `${rows.length} ${rows.length === 1 ? "postering" : "posteringer"}`
+      : "Der er ingen posteringer af denne type i den valgte måned.";
+    for (const transaction of rows) {
+      const row = document.createElement("article");
+      row.className = "transaction-row";
+      const details = document.createElement("div");
+      details.className = "transaction-details";
+      appendText(details, "span", "transaction-merchant", transaction.merchant);
+      appendText(details, "span", "transaction-meta",
+        `${formatDate(transaction.date)} · ${transaction.account_name || "Konto ikke angivet"} · ${transaction.category}`);
+      row.append(details);
+      appendText(row, "span", `transaction-amount ${Number(transaction.amount) > 0 ? "positive" : "negative"}`,
+        formatAmount(transaction.amount));
+      transactionDialogList.append(row);
+    }
+  } catch (error) {
+    transactionDialogStatus.textContent = `Kunne ikke hente posteringerne. ${error.message}`;
+  }
+}
+
+function openUpcomingPayments() {
+  const [year, month] = monthPicker.value.split("-").map(Number);
+  showTransactionDialog("Kommende faste betalinger", formatMonth(year, month), "");
+  const payments = upcomingBills.filter((bill) => bill.expected_date.startsWith(monthPicker.value));
+  transactionDialogStatus.textContent = payments.length
+    ? `${payments.length} forventede betalinger · ${formatAmount(payments.reduce((sum, bill) => sum + Number(bill.estimated_amount), 0))}`
+    : "Ingen forventede faste betalinger i denne måned.";
+  for (const payment of payments) {
+    const row = document.createElement("article");
+    row.className = "transaction-row";
+    const details = document.createElement("div");
+    details.className = "transaction-details";
+    appendText(details, "span", "transaction-merchant", payment.merchant);
+    appendText(details, "span", "transaction-meta",
+      `${formatDate(payment.expected_date)} · ${payment.account_name || "Konto ikke angivet"} · ${payment.category}`);
+    row.append(details);
+    appendText(row, "span", "transaction-amount negative", `−${formatAmount(payment.estimated_amount)}`);
+    transactionDialogList.append(row);
+  }
 }
 
 async function loadUpcomingBills() {
@@ -207,6 +416,7 @@ async function loadUpcomingBills() {
 async function loadMonth() {
   const [year, month] = monthPicker.value.split("-").map(Number);
   if (!year || !month) return;
+  document.querySelector("#selected-month").textContent = formatMonth(year, month);
 
   loadingMessage.hidden = false;
   errorMessage.hidden = true;
@@ -245,25 +455,15 @@ async function loadMonth() {
 
     document.querySelector("#expense-total").textContent = formatAmount(summary.expense_total);
     document.querySelector("#income-total").textContent = formatAmount(summary.income_total);
-    const forecastMonthName = new Intl.DateTimeFormat("da-DK", { month: "long" })
-      .format(new Date(year, month - 1, 1));
-    const expenseFootnote = isForecast
-      ? result.expense_seasonal
-        ? `Gennemsnit fra samme måned i ${result.expense_months_used} tidligere år`
-        : `Gennemsnit fra ${result.expense_months_used} historiske måneder (ingen tidligere ${forecastMonthName})`
-      : "Registreret i den valgte måned";
-    const incomeFootnote = isForecast
-      ? result.income_seasonal
-        ? `Gennemsnit fra samme måned i ${result.income_months_used} tidligere år`
-        : `Gennemsnit fra ${result.income_months_used} historiske måneder (første måned udeladt)`
-      : (Number(summary.excluded_from_budget?.income_total || 0) > 0
-        ? `Derudover ${formatAmount(summary.excluded_from_budget.income_total)} i indbetalinger uden for budgettet. Gennemgå kategorier.`
-        : "Registreret i den valgte måned");
     document.querySelector("#income-label").textContent = isForecast ? "Prognose indtægter" : "Indtægter";
     document.querySelector("#expense-label").textContent = isForecast ? "Prognose udgifter" : "Udgifter";
     document.querySelector("#net-label").textContent = isForecast ? "Prognose netto" : "Netto";
-    document.querySelector(".expense-card .card-footnote").textContent = expenseFootnote;
-    document.querySelector(".income-card .card-footnote").textContent = incomeFootnote;
+    document.querySelectorAll(".summary-grid [data-transaction-kind]").forEach((card) => {
+      card.disabled = isForecast;
+      card.setAttribute("aria-label", isForecast
+        ? `${card.querySelector(".card-label").textContent.trim()}, prognosetal`
+        : `Vis ${card.querySelector(".card-label").textContent.trim().toLowerCase()} for ${formatMonth(year, month)}`);
+    });
     const forecastNote = document.querySelector("#forecast-note");
     forecastNote.hidden = !isForecast;
     forecastNote.textContent = isForecast
@@ -289,8 +489,8 @@ async function loadMonth() {
     netElement.classList.toggle("negative", Number(summary.net_total) < 0);
     netElement.classList.toggle("positive", Number(summary.net_total) >= 0);
     document.querySelector("#transaction-count").textContent = isForecast
-      ? `Prognose · ${formatMonth(year, month)}`
-      : `${summary.transaction_count} posteringer · ${formatMonth(year, month)}`;
+      ? `Prognose · ${result.months_used} måneders historik`
+      : `${summary.transaction_count} posteringer`;
     document.querySelector("#report-period").textContent = isForecast
       ? `Prognose · ${result.months_used} mdr. historik`
       : formatMonth(year, month);
@@ -300,6 +500,7 @@ async function loadMonth() {
     renderAvailableAmount();
 
     renderCategories(summary.main_categories || [], isForecast);
+    if (location.hash.startsWith("#kategori/")) showCategoryFromHash();
 
     const excludedCount = isForecast ? 0 : summary.excluded_from_budget?.transaction_count || 0;
     const excludedNote = document.querySelector("#excluded-note");
@@ -320,7 +521,33 @@ async function loadMonth() {
 const today = new Date();
 monthPicker.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 monthPicker.addEventListener("change", loadMonth);
+bankSyncButton.addEventListener("click", async () => {
+  bankSyncButton.disabled = true;
+  bankSyncStatus.textContent = "Henter posteringer fra netbanken…";
+  try {
+    const result = await requestJson("/bank/sync", { method: "POST" });
+    bankSyncStatus.textContent = `Færdig: ${result.inserted} nye, ${result.known} allerede hentet` +
+      (result.review ? `, ${result.review} mulige dubletter til manuel kontrol.` : ".");
+    await Promise.all([loadMonth(), loadUpcomingBills()]);
+    if (typeof loadReviewCount === "function") await loadReviewCount();
+    if (reviewPanel?.open) await loadReview();
+  } catch (error) {
+    bankSyncStatus.textContent = `Kunne ikke hente posteringer. ${error.message}`;
+  } finally {
+    bankSyncButton.disabled = false;
+  }
+});
 billsSort.addEventListener("change", renderUpcomingBills);
+document.querySelector("#view-spending").addEventListener("click", () => setCategoryView("spending"));
+document.querySelector("#view-budget").addEventListener("click", () => setCategoryView("budget"));
+document.querySelectorAll("[data-transaction-kind]").forEach((card) => {
+  card.addEventListener("click", () => openMonthTransactions(card.dataset.transactionKind));
+});
+document.querySelector("#available-card").addEventListener("click", openUpcomingPayments);
+document.querySelector("#transactions-dialog-close").addEventListener("click", () => transactionsDialog.close());
+transactionsDialog.addEventListener("click", (event) => {
+  if (event.target === transactionsDialog) transactionsDialog.close();
+});
 loadMonth();
 loadUpcomingBills();
 
@@ -328,7 +555,84 @@ loadUpcomingBills();
 let reviewOffset = 0;
 const reviewList = document.querySelector("#review-list");
 const reviewStatus = document.querySelector("#review-status");
+const reviewProgress = document.querySelector("#review-progress");
 const reviewNext = document.querySelector("#review-next");
+const reviewPanel = document.querySelector("#review-panel");
+const reviewCountBadge = document.querySelector("#review-count-badge");
+const reviewIndicator = document.querySelector("#review-indicator");
+const reviewSummaryStatus = document.querySelector("#review-summary-status");
+const reviewBulkToolbar = document.querySelector("#review-bulk-toolbar");
+const reviewSelectAll = document.querySelector("#review-select-all");
+const reviewBulkCategory = document.querySelector("#review-bulk-category");
+const reviewBulkApply = document.querySelector("#review-bulk-apply");
+const reviewSelectedCount = document.querySelector("#review-selected-count");
+
+function updateBulkSelection() {
+  const checkboxes = [...reviewList.querySelectorAll(".review-select")];
+  const selected = checkboxes.filter((checkbox) => checkbox.checked).length;
+  reviewBulkToolbar.hidden = checkboxes.length === 0;
+  reviewSelectAll.checked = checkboxes.length > 0 && selected === checkboxes.length;
+  reviewSelectAll.indeterminate = selected > 0 && selected < checkboxes.length;
+  reviewSelectedCount.textContent = selected > 200
+    ? "Vælg højst 200 ad gangen"
+    : selected ? `${selected} valgt` : "";
+  reviewBulkApply.disabled = selected === 0 || selected > 200 || !reviewBulkCategory.value;
+}
+
+reviewSelectAll.addEventListener("change", () => {
+  reviewList.querySelectorAll(".review-select").forEach((checkbox) => {
+    checkbox.checked = reviewSelectAll.checked;
+  });
+  updateBulkSelection();
+});
+reviewBulkCategory.addEventListener("change", updateBulkSelection);
+reviewBulkApply.addEventListener("click", async () => {
+  const selectedIds = [...reviewList.querySelectorAll(".review-select:checked")]
+    .map((checkbox) => Number(checkbox.dataset.transactionId));
+  if (!selectedIds.length || !reviewBulkCategory.value) return;
+  reviewBulkApply.disabled = true;
+  reviewBulkCategory.disabled = true;
+  reviewSelectAll.disabled = true;
+  reviewProgress.hidden = false;
+  reviewStatus.textContent = `Opdaterer ${selectedIds.length} posteringer i Lakebase…`;
+  try {
+    const result = await requestJson("/transactions/categories", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transaction_ids: selectedIds, category: reviewBulkCategory.value }),
+    });
+    reviewOffset = 0;
+    await Promise.all([loadMonth(), loadUpcomingBills(), loadReview()]);
+    reviewStatus.textContent = `${result.updated} posteringer blev opdateret. Overblikket er genindlæst.`;
+  } catch (error) {
+    reviewStatus.textContent = `Kunne ikke opdatere posteringerne. ${error.message}`;
+  } finally {
+    reviewProgress.hidden = true;
+    reviewBulkCategory.disabled = false;
+    reviewSelectAll.disabled = false;
+    updateBulkSelection();
+  }
+});
+
+async function loadReviewCount() {
+  try {
+    const result = await requestJson("/transactions/uncategorized/count");
+    const count = Number(result.count || 0);
+    reviewCountBadge.hidden = count === 0;
+    reviewCountBadge.textContent = String(count);
+    reviewIndicator.textContent = count === 0 ? "✓" : "≡";
+    reviewIndicator.classList.toggle("has-pending", count > 0);
+    reviewSummaryStatus.textContent = count === 0
+      ? "Alle posteringer er kategoriseret"
+      : `${count} ${count === 1 ? "postering afventer" : "posteringer afventer"}`;
+    reviewPanel.classList.toggle("review-complete", count === 0);
+    return count;
+  } catch (error) {
+    reviewSummaryStatus.textContent = "Kunne ikke hente status";
+    reviewStatus.textContent = error.message;
+    return null;
+  }
+}
 async function loadReview(reset = true) {
   if (reset) {
     reviewOffset = 0;
@@ -337,11 +641,29 @@ async function loadReview(reset = true) {
   reviewStatus.textContent = "Henter posteringer…";
   reviewNext.hidden = true;
   try {
+    const count = await loadReviewCount();
+    if (count === 0) {
+      reviewList.replaceChildren();
+      updateBulkSelection();
+      reviewStatus.textContent = "Ingen posteringer kræver handling.";
+      return;
+    }
     const categories = await requestJson("/categories");
+    if (reviewBulkCategory.options.length === 1) {
+      for (const category of sortCategories(categories)) {
+        if (!category.startsWith("Ingen kategori")) reviewBulkCategory.add(new Option(category, category));
+      }
+    }
     const rows = await requestJson(`/transactions/uncategorized?limit=50&offset=${reviewOffset}`);
     for (const row of rows) {
       const line = document.createElement("div");
       line.className = "review-row";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "review-select";
+      checkbox.dataset.transactionId = String(row.id);
+      checkbox.setAttribute("aria-label", `Vælg postering fra ${row.merchant}`);
+      checkbox.addEventListener("change", updateBulkSelection);
       const label = document.createElement("span");
       label.textContent = `${formatDate(row.date)} · ${row.merchant} · ${row.account_name || ""} · ${formatAmount(row.amount)}`;
       const select = document.createElement("select");
@@ -357,33 +679,58 @@ async function loadReview(reset = true) {
       select.addEventListener("change", () => { button.disabled = !select.value; });
       button.addEventListener("click", async () => {
         button.disabled = true;
+        select.disabled = true;
+        button.textContent = "Gemmer…";
+        reviewProgress.hidden = false;
+        reviewStatus.textContent = "Gemmer kategorien i Lakebase…";
         try {
           await requestJson(`/transactions/${row.id}/category?category=${encodeURIComponent(select.value)}`, { method: "PATCH" });
           line.remove();
+          updateBulkSelection();
           reviewOffset = Math.max(0, reviewOffset - 1);
-          loadMonth();
-          loadUpcomingBills();
-          reviewStatus.textContent = "Kategori gemt.";
+          await Promise.all([loadMonth(), loadUpcomingBills()]);
+          const newCount = await loadReviewCount();
+          reviewStatus.textContent = "Kategori gemt i Lakebase. Overblikket er opdateret.";
+          if (row.merchant && confirm(`Vil du automatisk sætte fremtidige posteringer fra “${row.merchant}” til “${select.value}”?`)) {
+            try {
+              await requestJson("/category-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pattern: row.merchant, category: select.value }) });
+              reviewStatus.textContent = "Kategori gemt, og en regel for fremtidige posteringer blev oprettet.";
+              const rulesPanel = document.querySelector("#rules-panel");
+              if (rulesPanel.dataset.initialized === "true" && typeof showRules === "function") await showRules();
+            } catch (error) {
+              reviewStatus.textContent = error.message.includes("status 400")
+                ? "Kategorien blev gemt. Der findes allerede en regel for denne modtager."
+                : `Kategorien blev gemt, men reglen kunne ikke oprettes. ${error.message}`;
+            }
+          }
+          if (newCount > 0 && reviewList.children.length === 0) await loadReview();
         } catch (error) {
-          reviewStatus.textContent = error.message;
+          reviewStatus.textContent = `Kunne ikke gemme kategorien. ${error.message}`;
           button.disabled = false;
+          button.textContent = "Gem";
+          select.disabled = false;
+        } finally {
+          reviewProgress.hidden = true;
         }
       });
-      line.append(label, select, button);
+      line.append(checkbox, label, select, button);
       reviewList.append(line);
     }
     reviewOffset += rows.length;
     reviewNext.hidden = rows.length < 50;
+    updateBulkSelection();
     reviewStatus.textContent = reviewList.children.length ? "Vælg og gem kategorier." : "Ingen posteringer afventer kategorisering.";
   } catch (error) {
     reviewStatus.textContent = error.message;
   }
 }
-document.querySelector("#review-refresh").addEventListener("click", () => loadReview());
+document.querySelector("#review-refresh").addEventListener("click", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  loadReview();
+});
 reviewNext.addEventListener("click", () => loadReview(false));
 document.querySelector("#review-panel").addEventListener("toggle", function () {
-  if (this.open && !this.dataset.initialized) {
-    this.dataset.initialized = "true";
-    loadReview();
-  }
+  if (this.open) { this.dataset.initialized = "true"; loadReview(); }
 });
+loadReviewCount();

@@ -20,44 +20,46 @@
       </header>
 
       <main>
-        <section class="intro">
-          <div>
+        <section class="intro" aria-label="Månedsoversigt">
+          <div class="month-picker">
             <p class="eyebrow">DIT ØKONOMISKE OVERBLIK</p>
-            <h1>Hej, her er din økonomi</h1>
-            <p class="intro-copy">Se indtægter, udgifter og forbrug fordelt på kategorier.</p>
+            <div class="month-selector">
+              <h1 id="selected-month">Denne måned</h1>
+              <label class="month-calendar-button" aria-label="Vælg måned">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9h17"></path></svg>
+                <input id="month-picker" type="month" aria-label="Vælg måned" />
+              </label>
+            </div>
           </div>
-          <label class="month-picker">
-            <span>Måned</span>
-            <input id="month-picker" type="month" />
-          </label>
         </section>
-
         <div id="error-message" class="message error-message" role="alert" hidden></div>
         <div id="loading-message" class="message loading-message" role="status">Henter månedens posteringer…</div>
 
         <section id="dashboard-content" hidden>
+          <div class="bank-sync-control">
+            <button type="button" id="bank-sync-button" class="secondary-button">↻ Hent posteringer fra netbanken</button>
+            <span id="bank-sync-status" role="status" aria-live="polite"></span>
+          </div>
           <section class="summary-grid" aria-label="Månedens nøgletal">
-            <article class="summary-card income-card">
-              <div class="card-label"><span class="metric-icon">+</span> <span id="income-label">Indtægter</span></div>
-              <p id="income-total" class="card-value">—</p>
-              <p class="card-footnote">Registreret i den valgte måned</p>
-            </article>
-            <article class="summary-card expense-card">
-              <div class="card-label"><span class="metric-icon">−</span> <span id="expense-label">Udgifter</span></div>
-              <p id="expense-total" class="card-value">—</p>
-              <p class="card-footnote">Registreret i den valgte måned</p>
-            </article>
-            <article class="summary-card net-card">
-              <div class="card-label"><span class="metric-icon">=</span> <span id="net-label">Netto</span></div>
-              <p id="net-total" class="card-value">—</p>
-              <p id="transaction-count" class="card-footnote">— posteringer</p>
-            </article>
-            <article id="available-card" class="summary-card available-card" hidden>
-              <div class="card-label"><span class="metric-icon">≈</span> Rådighedsbeløb</div>
-              <p id="available-total" class="card-value">—</p>
-              <p class="card-footnote">Netto minus kommende faste betalinger</p>
-            </article>
+            <button type="button" class="summary-card income-card" data-transaction-kind="income" aria-label="Vis månedens indtægter">
+              <span class="card-label"><span class="metric-icon">+</span> <span id="income-label">Indtægter</span></span>
+              <span id="income-total" class="card-value">—</span>
+            </button>
+            <button type="button" class="summary-card expense-card" data-transaction-kind="expense" aria-label="Vis månedens udgifter">
+              <span class="card-label"><span class="metric-icon">−</span> <span id="expense-label">Udgifter</span></span>
+              <span id="expense-total" class="card-value">—</span>
+            </button>
+            <button type="button" class="summary-card net-card" data-transaction-kind="all" aria-label="Vis månedens posteringer">
+              <span class="card-label"><span class="metric-icon">=</span> <span id="net-label">Netto</span></span>
+              <span id="net-total" class="card-value">—</span>
+            </button>
+            <button type="button" id="available-card" class="summary-card available-card" aria-label="Vis kommende betalinger og rådighedsbeløb" hidden>
+              <span class="card-label"><span class="metric-icon">≈</span> Rådighedsbeløb</span>
+              <span id="available-total" class="card-value">—</span>
+              <span class="card-footnote">Efter faste betalinger resten af måneden</span>
+            </button>
           </section>
+          <p id="transaction-count" class="summary-meta">— posteringer</p>
           <p id="forecast-note" class="reporting-note" hidden></p>
           <details id="forecast-outliers" class="forecast-outliers" hidden>
             <summary><span id="forecast-outlier-count"></span></summary>
@@ -68,7 +70,7 @@
           <section class="content-card bills-card" aria-labelledby="bills-heading">
             <div class="section-heading">
               <div>
-                <p class="eyebrow">NÆSTE 45 DAGE</p>
+                <p class="eyebrow">KOMMENDE BETALINGER</p>
                 <h2 id="bills-heading">Kommende faste betalinger</h2>
               </div>
               <div class="bills-controls">
@@ -81,7 +83,7 @@
                 <span id="bills-total" class="period-label">—</span>
               </div>
             </div>
-            <p class="bills-explanation">Estimat ud fra gentagne månedlige betalinger. Mønstre uden en postering i denne eller sidste måned vises ikke.</p>
+            <p class="bills-explanation">Estimat ud fra gentagne månedlige betalinger frem til månedens slutning (højst 30 dage). Mønstre uden en postering i denne eller sidste måned vises ikke.</p>
             <div id="bills-list" class="bills-list"></div>
             <p id="empty-bills" class="empty-state" hidden>Jeg fandt ingen sikre månedlige mønstre endnu. Der kræves mindst tre betalinger.</p>
             <p id="bills-error" class="bills-error" hidden></p>
@@ -95,33 +97,78 @@
               </div>
               <span id="report-period" class="period-label"></span>
             </div>
+            <div class="category-toolbar">
+              <div class="category-view-toggle" role="group" aria-label="Visning af kategorier">
+                <button type="button" id="view-spending" aria-pressed="true">Forbrug</button>
+                <button type="button" id="view-budget" aria-pressed="false">Budget</button>
+              </div>
+              <span class="category-hint">Tryk på en kategori for detaljer</span>
+            </div>
             <div id="category-list" class="category-list"></div>
+            <p id="budget-empty" class="empty-state" hidden>Budgettal er ikke tilføjet endnu. Her vises budgettet, når det er koblet til.</p>
             <p id="empty-categories" class="empty-state" hidden>Der er ingen udgifter i denne måned endnu.</p>
           </section>
 
           <details class="content-card collapsible-card" id="rules-panel">
-            <summary><span class="eyebrow">AUTOMATISK KATEGORISERING</span><h2 id="rules-heading">Kategoriregler</h2></summary>
+            <summary class="rules-summary"><span><span class="eyebrow">AUTOMATISK KATEGORISERING</span><h2 id="rules-heading">Kategoriregler</h2><span id="rule-count" class="category-meta">Henter regler…</span></span><button type="button" id="rule-new" class="secondary-button">＋ Ny regel</button><span class="rules-disclosure" aria-hidden="true">⌄</span></summary>
             <p class="reporting-note">En regel matcher tekst i modtagernavnet. Regler bruges ved næste bankimport.</p>
-            <form id="rule-form" class="review-row">
+            <label class="rule-search-label">Søg i regler<input id="rule-search" type="search" placeholder="Søg efter modtager eller kategori"></label>
+            <form id="rule-form" class="review-row" hidden>
               <label>Tekst at finde <input id="rule-pattern" required maxlength="120" placeholder="Fx NETTO"></label>
               <label>Kategori <select id="rule-category" required></select></label>
               <button type="submit">Tilføj regel</button>
+              <button type="button" id="rule-cancel" class="secondary-button">Annuller</button>
             </form>
             <div id="rule-list"></div>
-            <button type="button" id="rule-preview">Find matchende posteringer</button>
+            <div class="rule-actions"><button type="button" id="rule-preview" class="secondary-button">Find matchende posteringer</button>
             <button type="button" id="rule-apply" hidden>Anvend på ukategoriserede</button>
-            <p id="rule-status" role="status"></p>
+            </div>
+            <progress id="rule-progress" class="save-progress" max="100" aria-label="Gemmer regler i Lakebase" hidden></progress>
+            <p id="rule-status" role="status" aria-live="polite"></p>
           </details>
           <details class="content-card collapsible-card" id="review-panel">
-            <summary><span class="eyebrow">POSTERINGER</span><h2 id="review-heading">Gennemgå kategorier</h2></summary>
-            <p class="reporting-note">Vælg en kategori og gem den på hver postering. Ændringer gemmes i Lakebase.</p>
-            <button id="review-refresh" type="button">Opdatér</button>
-            <p id="review-status" role="status"></p>
+            <summary class="review-summary"><span class="review-title"><span id="review-indicator" class="review-indicator" aria-hidden="true">✓</span><span><h2 id="review-heading">Gennemgå kategorier</h2><span id="review-summary-status" class="category-meta">Tjekker posteringer…</span></span></span><span class="review-summary-actions"><span id="review-count-badge" class="review-count-badge" hidden></span><button id="review-refresh" type="button" class="icon-button" aria-label="Opdatér posteringer" title="Opdatér">↻</button><span class="review-disclosure" aria-hidden="true">⌄</span></span></summary>
+            <p class="reporting-note">Vælg en kategori pr. postering, eller markér flere og tildel dem samme kategori samlet. Ændringer gemmes i Lakebase.</p>
+            <div id="review-bulk-toolbar" class="review-bulk-toolbar" hidden>
+              <label class="review-select-all"><input id="review-select-all" type="checkbox"> Vælg alle viste</label>
+              <label class="review-bulk-category-label">Kategori
+                <select id="review-bulk-category" aria-label="Kategori til valgte posteringer"><option value="">Vælg kategori</option></select>
+              </label>
+              <button id="review-bulk-apply" type="button" class="secondary-button" disabled>Opdatér valgte</button>
+              <span id="review-selected-count" class="category-meta" aria-live="polite"></span>
+            </div>
+            <progress id="review-progress" class="save-progress" max="100" aria-label="Gemmer kategori i Lakebase" hidden></progress>
+            <p id="review-status" role="status" aria-live="polite"></p>
             <div id="review-list"></div>
             <button id="review-next" type="button" hidden>Vis flere</button>
           </details>
           <p id="excluded-note" class="excluded-note" hidden></p>
         </section>
+        <section id="category-detail-view" class="content-card category-detail-view" hidden aria-labelledby="category-detail-title">
+          <button type="button" id="category-detail-back" class="back-button">← Forbrug pr. kategori</button>
+          <div class="detail-heading"><div><p class="eyebrow" id="detail-period"></p><h1 id="category-detail-title"></h1><p id="detail-count" class="category-meta"></p></div></div>
+          <div class="detail-total-card"><span>Samlede udgifter</span><strong id="detail-total"></strong><span id="detail-income" class="income-amount" hidden></span></div>
+          <h2 class="detail-section-title">Fordeling på underkategorier</h2>
+          <div id="detail-distribution-bar" class="detail-distribution-bar" aria-hidden="true"></div>
+          <div id="detail-subcategory-list" class="detail-subcategory-list"></div>
+          <section class="detail-transactions-section">
+            <div class="detail-transactions-heading"><h2>Posteringer</h2><span id="detail-transaction-count" class="category-meta"></span></div>
+            <div id="detail-category-filters" class="detail-category-filters" role="group" aria-label="Filtrér posteringer"></div>
+            <p id="detail-transactions-status" class="dialog-status" role="status" aria-live="polite"></p>
+            <div id="detail-transactions" class="transaction-list"></div>
+          </section>
+        </section>
+        <dialog id="transactions-dialog" class="transactions-dialog" aria-labelledby="transactions-dialog-title">
+          <div class="dialog-heading">
+            <div>
+              <p class="eyebrow" id="transactions-dialog-period"></p>
+              <h2 id="transactions-dialog-title">Posteringer</h2>
+            </div>
+            <button type="button" id="transactions-dialog-close" class="dialog-close" aria-label="Luk">×</button>
+          </div>
+          <p id="transactions-dialog-status" class="dialog-status" role="status" aria-live="polite"></p>
+          <div id="transactions-dialog-list" class="transaction-list"></div>
+        </dialog>
       </main>
 
       <footer class="footer">Bedre Økonomi <span>·</span> Data hentes fra din API og Lakebase</footer>

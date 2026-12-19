@@ -635,7 +635,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
         rows = connection.execute(
             """
             SELECT account_ref, account_name, merchant, transaction_date,
-                   amount, main_category, category
+                   amount, main_category, category, id
             FROM transactions
             WHERE transaction_date >= %s AND transaction_date <= %s
               AND amount < 0
@@ -692,6 +692,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         bills.append(
             UpcomingBill(
+                transaction_id=latest[7],
                 merchant=latest[2],
                 account_name=latest[1],
                 main_category=latest[5],
@@ -826,3 +827,67 @@ def delete_transaction(transaction_id: int) -> bool:
         ).fetchone()
 
     return row is not None
+
+
+def weekly_food_spending(as_of: date) -> dict:
+    """Actual food expenses in the Friday-to-Thursday budget week."""
+    start = as_of - timedelta(days=(as_of.weekday() - 4) % 7)
+    end = start + timedelta(days=6)
+    with get_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT COALESCE(SUM(-amount), 0), COUNT(*)
+            FROM transactions
+            WHERE transaction_date >= %s AND transaction_date <= %s
+              AND amount < 0 AND main_category = %s
+            """,
+            (start, as_of, "Mad og indkøb"),
+        ).fetchone()
+    return {
+        "start": start,
+        "end": end,
+        "as_of": as_of,
+        "budget": 2100,
+        "spent": row[0],
+        "transaction_count": row[1],
+    }
+
+
+def compare_category_expenses(year: int, month: int, as_of: date, comparison: str) -> dict:
+    """Compare calendar months, matching elapsed days for the current month."""
+    start = date(year, month, 1)
+    if comparison == "year":
+        previous = date(year - 1, month, 1)
+    else:
+        previous = date(year - (month == 1), (month - 2) % 12 + 1, 1)
+    current_last = monthrange(year, month)[1]
+    previous_last = monthrange(previous.year, previous.month)[1]
+    if (year, month) == (as_of.year, as_of.month):
+        current_last = min(as_of.day, current_last)
+        previous_last = min(as_of.day, previous_last)
+    current_end = date(year, month, current_last) + timedelta(days=1)
+    previous_end = date(previous.year, previous.month, previous_last) + timedelta(days=1)
+    with get_connection() as connection:
+        rows = connection.execute(
+            f"""
+            WITH {REPORT_CLASSIFICATION}
+            SELECT main_category, category,
+                   COALESCE(SUM(CASE WHEN report_date >= %s AND report_date < %s THEN -amount ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN report_date >= %s AND report_date < %s THEN -amount ELSE 0 END), 0)
+            FROM reported_transactions
+            WHERE amount < 0 AND main_category <> %s AND category <> ALL(%s)
+              AND ((report_date >= %s AND report_date < %s) OR (report_date >= %s AND report_date < %s))
+            GROUP BY main_category, category
+            """,
+            (BankCategory.SALARY_PENSION_INCOME.value, start, current_end, previous, previous_end,
+             EXCLUDED_MAIN_CATEGORY, list(TRANSFER_CATEGORIES), start, current_end, previous, previous_end),
+        ).fetchall()
+    categories = {}
+    for parent, category, current, prior in rows:
+        group = categories.setdefault(parent, {"current": Decimal("0"), "previous": Decimal("0"), "subcategories": {}})
+        group["current"] += current
+        group["previous"] += prior
+        group["subcategories"][category] = {"current": current, "previous": prior}
+    return {"start": start, "end": current_end - timedelta(days=1),
+            "previous_start": previous, "previous_end": previous_end - timedelta(days=1),
+            "categories": categories}

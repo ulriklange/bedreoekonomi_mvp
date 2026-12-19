@@ -237,6 +237,7 @@ class BillOccurrence(BaseModel):
 
 
 class UpcomingBill(BaseModel):
+    transaction_id: int | None = None
     merchant: str
     account_name: str | None
     main_category: str

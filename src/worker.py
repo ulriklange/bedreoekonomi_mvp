@@ -14,9 +14,10 @@ class Default(WorkerEntrypoint):
             print(f"bank-sync cron skipped; local hour does not match ({controller.cron})", flush=True)
             return
 
-        binding_token = set_worker_env(env)
+        # WorkerEntrypoint exposes bindings on self.env for every handler.
+        binding_token = set_worker_env(self.env)
         try:
-            result = await sync_enable_banking(env)
+            result = await sync_enable_banking(self.env)
             print(
                 "bank-sync cron completed: "
                 f"fetched={result['fetched']} inserted={result['inserted']} "

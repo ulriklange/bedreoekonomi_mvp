@@ -85,7 +85,7 @@ def authorize():
         raise ValueError("Kunne ikke entydigt finde Djurslands Bank på banklisten.")
     bank = matches[0]
     state = secrets.token_urlsafe(32)
-    result = api("/auth", {"access": {"valid_until": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()},
+    result = api("/auth", {"access": {"balances": True, "transactions": True, "valid_until": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()},
                            "aspsp": {"name": bank["name"], "country": "DK"},
                            "state": state, "redirect_url": REDIRECT, "psu_type": "personal"})
     print("Åbner bankens godkendelse i din browser.")
@@ -311,6 +311,8 @@ def publish_worker_secrets():
             cwd=ROOT,
             input=json.dumps(secret_values, ensure_ascii=False),
             text=True,
+            encoding="utf-8",
+            errors="replace",
             shell=True,
             capture_output=True,
             check=False,

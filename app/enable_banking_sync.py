@@ -17,7 +17,7 @@ from .schemas import BankCategory, EXCLUDED_MAIN_CATEGORY, TRANSFER_CATEGORIES, 
 
 
 API_BASE = "https://api.enablebanking.com"
-SYNC_DAYS = 30
+SYNC_DAYS = 2
 
 
 class EnableBankingSyncError(RuntimeError):
@@ -217,7 +217,7 @@ def _normalize(raw: dict, account: dict, rules: list[dict], history: dict) -> tu
     )
 
 
-async def sync_enable_banking(env) -> dict:
+async def sync_enable_banking(env, days: int = SYNC_DAYS, as_of: date | None = None) -> dict:
     started = time.monotonic()
     timings = {}
     required = ("ENABLE_BANKING_APP_ID", "ENABLE_BANKING_PRIVATE_KEY")
@@ -236,7 +236,10 @@ async def sync_enable_banking(env) -> dict:
     stage = time.monotonic()
     rules, history = _classified_rules_and_history()
     timings["kategoriregler og historik"] = round(time.monotonic() - stage, 2)
-    start_date = (datetime.now(timezone.utc).date() - timedelta(days=SYNC_DAYS)).isoformat()
+    if days not in (2, 7, 30):
+        raise ValueError("Bankperioden skal være 2, 7 eller 30 dage.")
+    end_date = as_of or copenhagen_datetime(int(time.time() * 1000)).date()
+    start_date = (end_date - timedelta(days=days - 1)).isoformat()
     # Limit concurrent bank requests to avoid overwhelming the provider.
     semaphore = asyncio.Semaphore(3)
 
@@ -246,7 +249,7 @@ async def sync_enable_banking(env) -> dict:
         seen: set[str] = set()
         async with semaphore:
             while True:
-                params = {"date_from": start_date, "transaction_status": "BOOK"}
+                params = {"date_from": start_date, "date_to": end_date.isoformat(), "transaction_status": "BOOK"}
                 if continuation:
                     params["continuation_key"] = continuation
                 page = await _api_json(
@@ -366,23 +369,34 @@ async def sync_enable_banking(env) -> dict:
         "known": known,
         "review": review,
         "from_date": start_date,
+        "to_date": end_date.isoformat(),
         "synced_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
-def should_sync_at_copenhagen_hour(timestamp_ms: int, wanted_hours: set[int] | None = None) -> bool:
-    """Cloudflare Cron uses UTC; apply Denmark's CET/CEST switch without tzdata."""
+def copenhagen_datetime(timestamp_ms: int) -> datetime:
+    """Convert a Cloudflare UTC timestamp to Danish local time."""
     from calendar import monthrange
 
     instant = datetime.fromtimestamp(timestamp_ms / 1000, tz=timezone.utc)
-    wanted_hours = wanted_hours or {7, 12, 15}
 
     def last_sunday(month: int) -> date:
-        final_day = monthrange(instant.year, month)[1]
-        final_date = date(instant.year, month, final_day)
+        final_date = date(instant.year, month, monthrange(instant.year, month)[1])
         return final_date - timedelta(days=(final_date.weekday() + 1) % 7)
 
-    summer_time_start = datetime.combine(last_sunday(3), datetime.min.time(), timezone.utc).replace(hour=1)
-    summer_time_end = datetime.combine(last_sunday(10), datetime.min.time(), timezone.utc).replace(hour=1)
-    offset = 2 if summer_time_start <= instant < summer_time_end else 1
-    return (instant.hour + offset) in wanted_hours
+    summer_start = datetime.combine(last_sunday(3), datetime.min.time(), timezone.utc).replace(hour=1)
+    summer_end = datetime.combine(last_sunday(10), datetime.min.time(), timezone.utc).replace(hour=1)
+    offset = 2 if summer_start <= instant < summer_end else 1
+    return instant.astimezone(timezone(timedelta(hours=offset)))
+
+
+def should_sync_at_copenhagen_hour(timestamp_ms: int, wanted_hours: set[int] | None = None) -> bool:
+    hours = set(range(6, 19)) if wanted_hours is None else wanted_hours
+    return copenhagen_datetime(timestamp_ms).hour in hours
+
+
+def scheduled_sync_days(timestamp_ms: int) -> int:
+    local = copenhagen_datetime(timestamp_ms)
+    if local.hour == 6:
+        return 30 if local.weekday() == 0 else 7
+    return 2

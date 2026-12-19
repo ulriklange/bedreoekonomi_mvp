@@ -218,6 +218,8 @@ def _normalize(raw: dict, account: dict, rules: list[dict], history: dict) -> tu
 
 
 async def sync_enable_banking(env) -> dict:
+    started = time.monotonic()
+    timings = {}
     required = ("ENABLE_BANKING_APP_ID", "ENABLE_BANKING_PRIVATE_KEY")
     values = {name: getattr(env, name, None) for name in required}
     missing = [name for name, value in values.items() if not value]
@@ -230,7 +232,10 @@ async def sync_enable_banking(env) -> dict:
     private_key = values["ENABLE_BANKING_PRIVATE_KEY"]
     accounts = _read_accounts(env)
     token = await _signed_token(app_id, private_key)
+    timings["godkendelse"] = round(time.monotonic() - started, 2)
+    stage = time.monotonic()
     rules, history = _classified_rules_and_history()
+    timings["kategoriregler og historik"] = round(time.monotonic() - stage, 2)
     start_date = (datetime.now(timezone.utc).date() - timedelta(days=SYNC_DAYS)).isoformat()
     # Limit concurrent bank requests to avoid overwhelming the provider.
     semaphore = asyncio.Semaphore(3)
@@ -260,10 +265,13 @@ async def sync_enable_banking(env) -> dict:
         return account_rows
 
     # Wait for every account before writing anything, including when one fails.
+    stage = time.monotonic()
     pages = await asyncio.gather(*(fetch_account(account) for account in accounts), return_exceptions=True)
     for page in pages:
         if isinstance(page, BaseException):
             raise page
+    timings["hentning fra banken"] = round(time.monotonic() - stage, 2)
+    stage = time.monotonic()
     unique = {row[5]: row for page in pages for row in page}
     inserted = known = review = 0
     if unique:
@@ -333,6 +341,8 @@ async def sync_enable_banking(env) -> dict:
                     if fingerprint in saved_ids:
                         queue_duplicate(connection, row, saved_ids[fingerprint])
                         review += 1
+    timings["lagring af posteringer"] = round(time.monotonic() - stage, 2)
+    stage = time.monotonic()
     async def fetch_balance(account):
         if account['name'].strip().casefold() not in bank_balances.LIMITS:
             return None
@@ -347,7 +357,10 @@ async def sync_enable_banking(env) -> dict:
     balances = [item for item in await asyncio.gather(*(fetch_balance(a) for a in accounts)) if item]
     if balances:
         bank_balances.save_balances(balances)
+    timings["saldi"] = round(time.monotonic() - stage, 2)
+    timings["samlet server"] = round(time.monotonic() - started, 2)
     return {
+        "timings": timings,
         "fetched": len(unique),
         "inserted": inserted,
         "known": known,

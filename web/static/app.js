@@ -974,24 +974,33 @@ bankSyncButton.addEventListener("click", async () => {
   bankSyncButton.disabled = true;
   bankSyncButton.hidden = true;
   bankSyncStatus.textContent = "";
+  document.querySelector("#bank-sync-timings").hidden = true;
   progress.hidden = false;
   const started = Date.now();
   function updateElapsed() {
     const seconds = Math.floor((Date.now() - started) / 1000);
-    elapsed.textContent = `Henter posteringer… ${seconds} sek.`;
+    elapsed.textContent = `Afventer banken og lagring i Lakebase… ${seconds} sek.`;
   }
   updateElapsed();
   const timer = setInterval(updateElapsed, 1000);
   try {
     const result = await requestJson("/bank/sync", { method: "POST" });
-    bankSyncStatus.textContent = `${result.inserted} nye posteringer`;
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    bankSyncStatus.textContent = `${result.inserted} nye posteringer · ${seconds} sek.`;
+    const details = document.querySelector("#bank-sync-timings");
+    const timingList = details.querySelector("ul");
+    timingList.replaceChildren();
+    for (const [label, duration] of Object.entries(result.timings || {})) {
+      appendText(timingList, "li", "", `${label}: ${Number(duration).toLocaleString("da-DK")} sek.`);
+    }
+    details.hidden = !timingList.children.length;
     void loadBalanceAlerts();
     await updateDuplicateLink();
     await Promise.all([loadMonth({ background: true }), loadUpcomingBills(), loadFoodBudget()]);
     if (typeof loadReviewCount === "function") await loadReviewCount();
     if (reviewPanel?.open) await loadReview();
   } catch (error) {
-    bankSyncStatus.textContent = `Kunne ikke hente posteringer. ${error.message}`;
+    bankSyncStatus.textContent = `Kunne ikke hente posteringer efter ${((Date.now() - started) / 1000).toFixed(1)} sek. ${error.message}`;
   } finally {
     clearInterval(timer);
     progress.hidden = true;

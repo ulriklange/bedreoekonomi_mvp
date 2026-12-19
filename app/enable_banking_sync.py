@@ -1,5 +1,6 @@
 """Server-side, read-only Enable Banking import for Cloudflare Workers."""
 
+import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 import hashlib
@@ -9,7 +10,8 @@ import re
 import time
 from decimal import Decimal
 
-from . import category_rules
+from . import category_rules, bank_balances
+from .bank_duplicates import ensure_duplicate_table, queue_duplicate
 from .database import get_connection
 from .schemas import BankCategory, EXCLUDED_MAIN_CATEGORY, TRANSFER_CATEGORIES, main_category_for
 
@@ -97,10 +99,22 @@ async def _api_json(path: str, token: str, params: dict | None = None, body: dic
     }
     if body is not None:
         options["body"] = json.dumps(body, separators=(",", ":"))
-    response = await fetch(
-        API_BASE + path + query,
-        to_js(options, dict_converter=Object.fromEntries),
-    )
+    for attempt in range(4):
+        try:
+            response = await fetch(
+                API_BASE + path + query,
+                to_js(options, dict_converter=Object.fromEntries),
+            )
+        except Exception as exc:
+            if attempt == 3:
+                raise EnableBankingSyncError("Forbindelsen til banken mislykkedes efter fire forsøg.") from exc
+            await asyncio.sleep(2 ** attempt)
+            continue
+        if response.status not in (408, 429, 500, 502, 503, 504) or attempt == 3:
+            break
+        retry_after = response.headers.get("Retry-After")
+        delay = min(30, max(2 ** attempt, int(retry_after))) if retry_after and str(retry_after).isdigit() else 2 ** attempt
+        await asyncio.sleep(delay)
     try:
         result = await response.json()
         result = result.to_py() if hasattr(result, "to_py") else result
@@ -204,65 +218,135 @@ def _normalize(raw: dict, account: dict, rules: list[dict], history: dict) -> tu
 
 
 async def sync_enable_banking(env) -> dict:
-    app_id = getattr(env, "ENABLE_BANKING_APP_ID", None)
-    private_key = getattr(env, "ENABLE_BANKING_PRIVATE_KEY", None)
-    if not app_id or not private_key:
-        raise EnableBankingSyncError("Enable Banking er ikke sat op som hemmelighed på Worker’en endnu.")
+    required = ("ENABLE_BANKING_APP_ID", "ENABLE_BANKING_PRIVATE_KEY")
+    values = {name: getattr(env, name, None) for name in required}
+    missing = [name for name, value in values.items() if not value]
+    if missing:
+        # Report binding names only; never include secret values in errors or logs.
+        raise EnableBankingSyncError(
+            "Worker’en kan ikke læse hemmelighed(er): " + ", ".join(missing) + "."
+        )
+    app_id = values["ENABLE_BANKING_APP_ID"]
+    private_key = values["ENABLE_BANKING_PRIVATE_KEY"]
     accounts = _read_accounts(env)
     token = await _signed_token(app_id, private_key)
     rules, history = _classified_rules_and_history()
     start_date = (datetime.now(timezone.utc).date() - timedelta(days=SYNC_DAYS)).isoformat()
-    rows = []
-    for account in accounts:
+    # Limit concurrent bank requests to avoid overwhelming the provider.
+    semaphore = asyncio.Semaphore(3)
+
+    async def fetch_account(account):
+        account_rows = []
         continuation = None
         seen: set[str] = set()
-        while True:
-            params = {"date_from": start_date, "transaction_status": "BOOK"}
-            if continuation:
-                params["continuation_key"] = continuation
-            page = await _api_json(
-                f"/accounts/{account['uid']}/transactions", token, params=params
-            )
-            for raw in page.get("transactions", []):
-                normalized = _normalize(raw, account, rules, history)
-                if normalized:
-                    rows.append(normalized)
-            continuation = page.get("continuation_key")
-            if not continuation:
-                break
-            if continuation in seen:
-                raise EnableBankingSyncError("Bankens sidehenvisning gentog sig; ingen data blev gemt.")
-            seen.add(continuation)
+        async with semaphore:
+            while True:
+                params = {"date_from": start_date, "transaction_status": "BOOK"}
+                if continuation:
+                    params["continuation_key"] = continuation
+                page = await _api_json(
+                    f"/accounts/{account['uid']}/transactions", token, params=params
+                )
+                for raw in page.get("transactions", []):
+                    normalized = _normalize(raw, account, rules, history)
+                    if normalized:
+                        account_rows.append(normalized)
+                continuation = page.get("continuation_key")
+                if not continuation:
+                    break
+                if continuation in seen:
+                    raise EnableBankingSyncError("Bankens sidehenvisning gentog sig; ingen data blev gemt.")
+                seen.add(continuation)
+        return account_rows
 
-    unique = {row[5]: row for row in rows}
+    # Wait for every account before writing anything, including when one fails.
+    pages = await asyncio.gather(*(fetch_account(account) for account in accounts), return_exceptions=True)
+    for page in pages:
+        if isinstance(page, BaseException):
+            raise page
+    unique = {row[5]: row for page in pages for row in page}
     inserted = known = review = 0
-    with get_connection() as connection:
-        for row in unique.values():
-            merchant, amount, booked, parent, category, fingerprint, account_ref, account_name = row
-            if connection.execute(
-                "SELECT id FROM transactions WHERE source_fingerprint = %s", (fingerprint,)
-            ).fetchone():
-                known += 1
-                continue
-            # CSV and bank API fingerprints differ; keep likely matches for manual review.
-            if connection.execute(
-                "SELECT id FROM transactions WHERE (account_ref = %s OR account_ref IS NULL) "
-                "AND transaction_date = %s AND amount = %s LIMIT 1",
-                (account_ref, booked, amount),
-            ).fetchone():
-                review += 1
-                continue
-            saved = connection.execute(
-                "INSERT INTO transactions "
-                "(merchant, amount, transaction_date, main_category, category, source_fingerprint, account_ref, account_name) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) "
-                "ON CONFLICT (source_fingerprint) DO NOTHING RETURNING id",
-                row,
-            ).fetchone()
-            if saved:
-                inserted += 1
-            else:
-                known += 1
+    if unique:
+        with get_connection() as connection:
+            fingerprints = list(unique)
+            existing = {
+                row[0] for row in connection.execute(
+                    "SELECT source_fingerprint FROM transactions WHERE source_fingerprint = ANY(%s)",
+                    (fingerprints,),
+                ).fetchall()
+            }
+            # Preserve the date/amount duplicate check for existing transactions.
+            candidates = [row for key, row in unique.items() if key not in existing]
+            known = len(existing)
+            ensure_duplicate_table(connection)
+            legacy = {}
+            pending = {item[0] for item in connection.execute(
+                "SELECT fingerprint FROM bank_duplicate_reviews WHERE fingerprint = ANY(%s)",
+                (fingerprints,),
+            ).fetchall()}
+            if candidates:
+                dates = [row[2] for row in candidates]
+                matches = connection.execute(
+                    "SELECT account_ref, transaction_date, amount, id FROM transactions "
+                    "WHERE transaction_date >= %s AND transaction_date <= %s",
+                    (min(dates), max(dates)),
+                ).fetchall()
+                legacy = {(row[0], row[1], row[2]): row[3] for row in matches}
+            to_insert = []
+            waiting = []
+            first_in_batch = {}
+            for row in candidates:
+                _, amount, booked, _, _, fingerprint, account_ref, _ = row
+                if fingerprint in pending:
+                    continue
+                key = (account_ref, booked, amount)
+                existing_id = legacy.get(key) or legacy.get((None, booked, amount))
+                if existing_id:
+                    queue_duplicate(connection, row, existing_id)
+                    review += 1
+                elif key in first_in_batch:
+                    waiting.append((row, first_in_batch[key]))
+                else:
+                    first_in_batch[key] = fingerprint
+                    to_insert.append(row)
+            saved_ids = {}
+            for offset in range(0, len(to_insert), 100):
+                batch = to_insert[offset:offset + 100]
+                placeholders = ",".join(["(%s,%s,%s,%s,%s,%s,%s,%s)"] * len(batch))
+                saved = connection.execute(
+                    "INSERT INTO transactions "
+                    "(merchant, amount, transaction_date, main_category, category, source_fingerprint, account_ref, account_name) "
+                    f"VALUES {placeholders} ON CONFLICT (source_fingerprint) DO NOTHING RETURNING id, source_fingerprint",
+                    tuple(value for row in batch for value in row),
+                ).fetchall()
+                saved_ids.update({fingerprint: ident for ident, fingerprint in saved})
+                inserted += len(saved)
+                known += len(batch) - len(saved)
+            if waiting:
+                missing_ids = list({fingerprint for _, fingerprint in waiting if fingerprint not in saved_ids})
+                if missing_ids:
+                    saved_ids.update({fingerprint: ident for ident, fingerprint in connection.execute(
+                        "SELECT id, source_fingerprint FROM transactions WHERE source_fingerprint = ANY(%s)",
+                        (missing_ids,),
+                    ).fetchall()})
+                for row, fingerprint in waiting:
+                    if fingerprint in saved_ids:
+                        queue_duplicate(connection, row, saved_ids[fingerprint])
+                        review += 1
+    async def fetch_balance(account):
+        if account['name'].strip().casefold() not in bank_balances.LIMITS:
+            return None
+        try:
+            async with semaphore:
+                data = await _api_json(f"/accounts/{account['uid']}/balances", token)
+            selected = bank_balances.select_balance(data.get('balances', []))
+            return account, selected, None if selected else 'Ingen brugbar DKK-saldo'
+        except Exception as exc:
+            return account, None, type(exc).__name__
+
+    balances = [item for item in await asyncio.gather(*(fetch_balance(a) for a in accounts)) if item]
+    if balances:
+        bank_balances.save_balances(balances)
     return {
         "fetched": len(unique),
         "inserted": inserted,

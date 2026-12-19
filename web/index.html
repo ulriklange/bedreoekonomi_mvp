@@ -2,22 +2,51 @@
 <html lang="da">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f4f6f2" />
     <title>Bedre Økonomi</title>
-    <link rel="stylesheet" href="/static/styles.css" />
-    <script src="/static/app.js" defer></script>
+    <script src="/static/theme.js?v=1"></script>
+    <link rel="stylesheet" href="/static/styles.css?v=mobile-top-space-11" />
+    <script src="/static/app.js?v=scenario-entry-13" defer></script>
     <script src="/static/rules.js" defer></script>
   </head>
   <body>
+    <div id="pull-refresh" class="pull-refresh" role="status" aria-live="polite" hidden>
+      <span class="pull-refresh-icon" aria-hidden="true">↓</span>
+      <span id="pull-refresh-label">Træk ned for at opdatere</span>
+    </div>
     <div class="page-shell">
       <header class="topbar">
         <a class="brand" href="/" aria-label="Bedre Økonomi, forsiden">
           <span class="brand-mark" aria-hidden="true">B</span>
           <span>Bedre Økonomi</span>
         </a>
-        <span class="local-badge"><span class="status-dot"></span> Privat overblik</span>
+        <button type="button" id="theme-open" class="secondary-button" aria-haspopup="dialog">Farver</button>
       </header>
+      <dialog id="theme-dialog" class="theme-dialog" aria-labelledby="theme-title">
+        <div class="dialog-heading">
+          <h2 id="theme-title">Tilpas farver</h2>
+          <button type="button" id="theme-close" class="dialog-close" aria-label="Luk">×</button>
+        </div>
+        <p class="dialog-status">Vælg dine egne farver. De gemmes i denne browser.</p>
+        <div class="theme-presets">
+          <button type="button" class="secondary-button" data-theme="default">Standard</button>
+          <button type="button" class="secondary-button" data-theme="dark">Mørk</button>
+          <button type="button" class="secondary-button" data-theme="warm">Varm</button>
+        </div>
+        <div class="theme-fields">
+          <label>Baggrund <input type="color" data-color="canvas"></label>
+          <label>Bokse <input type="color" data-color="paper"></label>
+          <label>Tekst <input type="color" data-color="ink"></label>
+          <label>Sekundær tekst <input type="color" data-color="muted"></label>
+          <label>Fremhævet farve og indtægter <input type="color" data-color="green"></label>
+          <label>Udgifter <input type="color" data-color="amber"></label>
+          <label>Netto <input type="color" data-color="blue"></label>
+          <label>Rammer <input type="color" data-color="line"></label>
+        </div>
+        <p id="theme-status" class="dialog-status" role="status"></p>
+        <button type="button" id="theme-done" class="secondary-button">Færdig</button>
+      </dialog>
 
       <main>
         <section class="intro" aria-label="Månedsoversigt">
@@ -38,8 +67,14 @@
         <section id="dashboard-content" hidden>
           <div class="bank-sync-control">
             <button type="button" id="bank-sync-button" class="secondary-button">↻ Hent posteringer fra netbanken</button>
+            <div id="bank-sync-progress" class="bank-sync-progress" hidden>
+              <progress aria-label="Henter posteringer fra netbanken"></progress>
+              <span id="bank-sync-elapsed"></span>
+            </div>
             <span id="bank-sync-status" role="status" aria-live="polite"></span>
+            <button type="button" id="bank-duplicates-open" class="duplicate-link" hidden></button>
           </div>
+          <section id="balance-alerts" class="content-card balance-alerts" hidden aria-label="Konti i minus" aria-live="polite"></section>
           <section class="summary-grid" aria-label="Månedens nøgletal">
             <button type="button" class="summary-card income-card" data-transaction-kind="income" aria-label="Vis månedens indtægter">
               <span class="card-label"><span class="metric-icon">+</span> <span id="income-label">Indtægter</span></span>
@@ -56,7 +91,7 @@
             <button type="button" id="available-card" class="summary-card available-card" aria-label="Vis kommende betalinger og rådighedsbeløb" hidden>
               <span class="card-label"><span class="metric-icon">≈</span> Rådighedsbeløb</span>
               <span id="available-total" class="card-value">—</span>
-              <span class="card-footnote">Efter faste betalinger resten af måneden</span>
+              <span class="card-footnote">Efter faste betalinger til og med den 25.</span>
             </button>
           </section>
           <p id="transaction-count" class="summary-meta">— posteringer</p>
@@ -67,19 +102,63 @@
           </details>
           <p class="reporting-note">Løn registreret på månedens sidste fem dage tælles med i den følgende måned.</p>
 
+          <section class="content-card food-budget-card" aria-labelledby="food-budget-heading">
+            <div class="food-budget-heading">
+              <h2 id="food-budget-heading">Madbudget denne uge</h2>
+              <span id="food-budget-period" class="period-label"></span>
+            </div>
+            <p id="food-budget-status" class="dialog-status" role="status">Henter ugens forbrug…</p>
+            <div id="food-budget-content" hidden>
+              <div class="food-budget-amounts">
+                <strong id="food-budget-spent"></strong>
+                <span id="food-budget-limit"></span>
+              </div>
+              <div id="food-budget-progress" class="food-budget-track" role="progressbar" aria-label="Forbrug af madbudget" aria-valuemin="0" aria-valuemax="100">
+                <span id="food-budget-fill"></span>
+              </div>
+              <p id="food-budget-remaining" class="food-budget-remaining"></p>
+            </div>
+          </section>
+
+          <section class="content-card categories-card">
+            <div class="section-heading category-heading">
+              <h2 id="categories-heading">Forbrug pr. kategori</h2>
+              <div class="category-view-toggle" role="group" aria-label="Visning af kategorier">
+                <button type="button" id="view-spending" aria-pressed="true">Forbrug</button>
+                <button type="button" id="view-forecast" aria-pressed="false">Prognose</button>
+              </div>
+            </div>
+            <div class="comparison-toolbar">
+              <span>Sammenlign med</span>
+              <div class="category-view-toggle" role="group" aria-label="Sammenligningsperiode">
+                <button type="button" data-comparison="month" aria-pressed="true">Sidste måned</button>
+                <button type="button" data-comparison="year" aria-pressed="false">Samme måned sidste år</button>
+              </div>
+            </div>
+            <p id="comparison-period" class="category-meta" role="status"></p>
+            <div id="category-list" class="category-list"></div>
+            <section id="scenario-panel" class="scenario-panel" hidden aria-label="Fiktive indtægter og udgifter">
+              <p class="reporting-note">Afprøv ekstra indtægter og udgifter for den valgte måned. Scenarier gemmes kun i denne browser.</p>
+              <form id="scenario-form" class="scenario-form">
+                <label>Type <select id="scenario-type"><option value="expense">Udgift</option><option value="income">Indtægt</option></select></label>
+                <label>Beskrivelse <input id="scenario-name" required maxlength="80" placeholder="Fx ny vaskemaskine"></label>
+                <label>Kategori <select id="scenario-category" required><option value="">Vælg kategori</option></select></label>
+                <label>Beløb i kr. <input id="scenario-amount" type="number" min="0.01" max="99999999" step="0.01" required placeholder="0,00"></label>
+                <button type="submit" id="scenario-submit" class="secondary-button">Tilføj postering</button>
+              </form>
+              <p id="scenario-status" role="status" class="category-meta"></p>
+              <div id="scenario-list"></div>
+              <div id="scenario-impact" class="scenario-impact"></div>
+            </section>
+            <p id="empty-categories" class="empty-state" hidden>Der er ingen udgifter i denne måned endnu.</p>
+          </section>
+
           <section class="content-card bills-card" aria-labelledby="bills-heading">
             <div class="section-heading">
               <div>
-                <p class="eyebrow">KOMMENDE BETALINGER</p>
                 <h2 id="bills-heading">Kommende faste betalinger</h2>
               </div>
               <div class="bills-controls">
-                <label class="bills-sort">Sortér
-                  <select id="bills-sort" aria-label="Sortér kommende betalinger">
-                    <option value="date">Dato</option>
-                    <option value="category">Kategori</option>
-                  </select>
-                </label>
                 <span id="bills-total" class="period-label">—</span>
               </div>
             </div>
@@ -87,26 +166,6 @@
             <div id="bills-list" class="bills-list"></div>
             <p id="empty-bills" class="empty-state" hidden>Jeg fandt ingen sikre månedlige mønstre endnu. Der kræves mindst tre betalinger.</p>
             <p id="bills-error" class="bills-error" hidden></p>
-          </section>
-
-          <section class="content-card categories-card">
-            <div class="section-heading">
-              <div>
-                <p class="eyebrow">HVOR GÅR PENGENE HEN?</p>
-                <h2 id="categories-heading">Forbrug pr. kategori</h2>
-              </div>
-              <span id="report-period" class="period-label"></span>
-            </div>
-            <div class="category-toolbar">
-              <div class="category-view-toggle" role="group" aria-label="Visning af kategorier">
-                <button type="button" id="view-spending" aria-pressed="true">Forbrug</button>
-                <button type="button" id="view-budget" aria-pressed="false">Budget</button>
-              </div>
-              <span class="category-hint">Tryk på en kategori for detaljer</span>
-            </div>
-            <div id="category-list" class="category-list"></div>
-            <p id="budget-empty" class="empty-state" hidden>Budgettal er ikke tilføjet endnu. Her vises budgettet, når det er koblet til.</p>
-            <p id="empty-categories" class="empty-state" hidden>Der er ingen udgifter i denne måned endnu.</p>
           </section>
 
           <details class="content-card collapsible-card" id="rules-panel">
@@ -148,6 +207,7 @@
           <button type="button" id="category-detail-back" class="back-button">← Forbrug pr. kategori</button>
           <div class="detail-heading"><div><p class="eyebrow" id="detail-period"></p><h1 id="category-detail-title"></h1><p id="detail-count" class="category-meta"></p></div></div>
           <div class="detail-total-card"><span>Samlede udgifter</span><strong id="detail-total"></strong><span id="detail-income" class="income-amount" hidden></span></div>
+          <div id="detail-comparison" class="detail-comparison" hidden></div>
           <h2 class="detail-section-title">Fordeling på underkategorier</h2>
           <div id="detail-distribution-bar" class="detail-distribution-bar" aria-hidden="true"></div>
           <div id="detail-subcategory-list" class="detail-subcategory-list"></div>
@@ -158,6 +218,15 @@
             <div id="detail-transactions" class="transaction-list"></div>
           </section>
         </section>
+        <dialog id="duplicate-dialog" class="transactions-dialog" aria-labelledby="duplicate-title">
+          <div class="dialog-heading">
+            <h2 id="duplicate-title">Mulige dubletter</h2>
+            <button type="button" id="duplicate-close" class="dialog-close" aria-label="Luk">×</button>
+          </div>
+          <p class="dialog-status">Sammenlign posteringerne. Vælg om den nye skal gemmes eller springes over.</p>
+          <p id="duplicate-status" role="status"></p>
+          <div id="duplicate-list"></div>
+        </dialog>
         <dialog id="transactions-dialog" class="transactions-dialog" aria-labelledby="transactions-dialog-title">
           <div class="dialog-heading">
             <div>

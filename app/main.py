@@ -17,7 +17,7 @@ from .schemas import (
     UpcomingBills,
     category_hierarchy,
 )
-from . import transactions_repository, category_rules
+from . import transactions_repository, category_rules, bank_duplicates, bank_balances
 from .enable_banking_sync import EnableBankingSyncError, sync_enable_banking
 
 
@@ -132,6 +132,10 @@ async def bank_callback() -> Response:
     )
 
 
+@app.get("/bank/balance-alerts", tags=["bank"])
+async def get_balance_alerts():
+    return bank_balances.list_alerts()
+
 @app.post("/bank/sync", tags=["bank"])
 async def sync_bank_now(request: Request) -> dict:
     worker_env = request.scope.get("env")
@@ -141,6 +145,22 @@ async def sync_bank_now(request: Request) -> dict:
         return await sync_enable_banking(worker_env)
     except EnableBankingSyncError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
+
+class DuplicateDecision(BaseModel):
+    decision: Literal["keep", "duplicate"]
+
+
+@app.get("/bank/duplicates")
+async def get_bank_duplicates():
+    return bank_duplicates.list_duplicates()
+
+
+@app.post("/bank/duplicates/{fingerprint}")
+async def decide_bank_duplicate(fingerprint: str, payload: DuplicateDecision):
+    if not bank_duplicates.resolve_duplicate(fingerprint, payload.decision):
+        raise HTTPException(status_code=404, detail="Posteringen blev ikke fundet.")
+    return {"ok": True}
+
 
 @app.get("/privacy", include_in_schema=False, response_model=None)
 async def privacy_page(request: Request) -> FileResponse | Response:
@@ -210,6 +230,16 @@ async def get_monthly_summary(
     return transactions_repository.summarize_month(year, month)
 
 
+@app.get("/transactions/comparison")
+async def get_category_comparison(
+    year: int = Query(ge=2001, le=2100),
+    month: int = Query(ge=1, le=12),
+    as_of: date = Query(),
+    comparison: Literal["month", "year"] = Query(default="month"),
+):
+    return transactions_repository.compare_category_expenses(year, month, as_of, comparison)
+
+
 @app.get(
     "/transactions/history",
     response_model=TransactionHistory,
@@ -277,6 +307,11 @@ async def get_monthly_forecast(
         history_from,
         history_to,
     )
+
+
+@app.get("/food-budget/weekly")
+async def get_weekly_food_budget(as_of: date = Query()):
+    return transactions_repository.weekly_food_spending(as_of)
 
 
 @app.get(

@@ -20,3 +20,10 @@ __pycache__/
 # Bank application private keys
 *.pem
 *.key
+
+# Installed JavaScript dependencies and local Cloudflare state
+node_modules/
+.wrangler/
+
+# Generated Python Worker lock export
+/pylock.toml

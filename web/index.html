@@ -7,7 +7,7 @@
     <title>Bedre Økonomi</title>
     <script src="/static/theme.js?v=1"></script>
     <link rel="stylesheet" href="/static/styles.css?v=mobile-top-space-11" />
-    <script src="/static/app.js?v=scenario-entry-13" defer></script>
+    <script src="/static/app.js?v=bank-timings-14" defer></script>
     <script src="/static/rules.js" defer></script>
   </head>
   <body>
@@ -74,6 +74,7 @@
             <span id="bank-sync-status" role="status" aria-live="polite"></span>
             <button type="button" id="bank-duplicates-open" class="duplicate-link" hidden></button>
           </div>
+          <details id="bank-sync-timings" class="bank-sync-timings" hidden><summary>Se tidsforbrug</summary><ul></ul></details>
           <section id="balance-alerts" class="content-card balance-alerts" hidden aria-label="Konti i minus" aria-live="polite"></section>
           <section class="summary-grid" aria-label="Månedens nøgletal">
             <button type="button" class="summary-card income-card" data-transaction-kind="income" aria-label="Vis månedens indtægter">

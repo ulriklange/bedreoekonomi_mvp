@@ -432,6 +432,7 @@ function saveScenarios() {
 }
 
 function renderScenario() {
+  renderFoodBudget();
   const rows = scenarios.filter(item => item.month === monthPicker.value);
   const list = document.querySelector("#scenario-list");
   const impact = document.querySelector("#scenario-impact");
@@ -552,6 +553,7 @@ document.querySelector("#scenario-form").addEventListener("submit", event => {
 
 function setCategoryView(mode) {
   categoryViewMode = mode;
+  renderFoodBudget();
   const spendingButton = document.querySelector("#view-spending");
   const budgetButton = document.querySelector("#view-forecast");
   spendingButton.setAttribute("aria-pressed", String(mode === "spending"));
@@ -615,6 +617,32 @@ function isAvailableExpense(bill, month) {
 }
 
 let foodBudgetRequest = 0;
+let foodBudgetBase = null;
+
+function renderFoodBudget() {
+  if (!foodBudgetBase || foodBudgetBase.month !== monthPicker.value) return;
+  const budget = foodBudgetBase.data;
+  const simulated = categoryViewMode === "scenario"
+    ? scenarios.filter(item => item.month === monthPicker.value && item.type !== "income" && item.category === "Dagligvarer")
+      .reduce((sum, item) => sum + item.amount, 0)
+    : 0;
+  const spent = Number(budget.spent) + simulated;
+  const limit = Number(budget.budget);
+  const remaining = limit - spent;
+  const percent = limit > 0 ? spent / limit * 100 : 0;
+  document.querySelector("#food-budget-period").textContent = `${formatDate(budget.start)} – ${formatDate(budget.end)}`;
+  document.querySelector("#food-budget-spent").textContent = formatAmount(spent);
+  document.querySelector("#food-budget-limit").textContent = `af ${formatAmount(limit)}`;
+  const track = document.querySelector("#food-budget-progress");
+  track.setAttribute("aria-valuenow", String(Math.round(Math.min(100, percent))));
+  track.setAttribute("aria-valuetext", `${formatAmount(spent)} af ${formatAmount(limit)}`);
+  track.classList.toggle("over-budget", remaining < 0);
+  document.querySelector("#food-budget-fill").style.width = `${Math.min(100, percent)}%`;
+  document.querySelector("#food-budget-remaining").textContent = (remaining < 0
+    ? `${formatAmount(-remaining)} over budget · ${Math.round(percent)} % brugt`
+    : `${formatAmount(remaining)} tilbage · ${Math.round(percent)} % brugt`)
+    + (simulated ? ` · heraf prognose ${formatAmount(simulated)}` : "");
+}
 async function loadFoodBudget() {
   const request = ++foodBudgetRequest;
   const selectedMonth = monthPicker.value;
@@ -637,21 +665,8 @@ async function loadFoodBudget() {
   try {
     const budget = await requestJson(`/food-budget/weekly?as_of=${asOf}`);
     if (request !== foodBudgetRequest || selectedMonth !== monthPicker.value) return;
-    const spent = Number(budget.spent);
-    const limit = Number(budget.budget);
-    const remaining = limit - spent;
-    const percent = limit > 0 ? spent / limit * 100 : 0;
-    document.querySelector("#food-budget-period").textContent = `${formatDate(budget.start)} – ${formatDate(budget.end)}`;
-    document.querySelector("#food-budget-spent").textContent = formatAmount(spent);
-    document.querySelector("#food-budget-limit").textContent = `af ${formatAmount(limit)}`;
-    const track = document.querySelector("#food-budget-progress");
-    track.setAttribute("aria-valuenow", String(Math.round(Math.min(100, percent))));
-    track.setAttribute("aria-valuetext", `${formatAmount(spent)} af ${formatAmount(limit)}`);
-    track.classList.toggle("over-budget", remaining < 0);
-    document.querySelector("#food-budget-fill").style.width = `${Math.min(100, percent)}%`;
-    document.querySelector("#food-budget-remaining").textContent = remaining < 0
-      ? `${formatAmount(-remaining)} over budget · ${Math.round(percent)} % brugt`
-      : `${formatAmount(remaining)} tilbage · ${Math.round(percent)} % brugt`;
+    foodBudgetBase = { month: selectedMonth, data: budget };
+    renderFoodBudget();
     status.hidden = true;
     content.hidden = false;
   } catch (error) {
@@ -974,7 +989,6 @@ bankSyncButton.addEventListener("click", async () => {
   bankSyncButton.disabled = true;
   bankSyncButton.hidden = true;
   bankSyncStatus.textContent = "";
-  document.querySelector("#bank-sync-timings").hidden = true;
   progress.hidden = false;
   const started = Date.now();
   function updateElapsed() {
@@ -987,18 +1001,18 @@ bankSyncButton.addEventListener("click", async () => {
     const result = await requestJson("/bank/sync", { method: "POST" });
     const seconds = ((Date.now() - started) / 1000).toFixed(1);
     bankSyncStatus.textContent = `${result.inserted} nye posteringer · ${seconds} sek.`;
-    const details = document.querySelector("#bank-sync-timings");
-    const timingList = details.querySelector("ul");
-    timingList.replaceChildren();
-    for (const [label, duration] of Object.entries(result.timings || {})) {
-      appendText(timingList, "li", "", `${label}: ${Number(duration).toLocaleString("da-DK")} sek.`);
-    }
-    details.hidden = !timingList.children.length;
+    const timingText = Object.entries(result.timings || {})
+      .filter(([label]) => label !== "samlet server")
+      .map(([label, duration]) => `${label}: ${Number(duration).toLocaleString("da-DK")} sek.`);
+    if (timingText.length) bankSyncStatus.textContent += ` · ${timingText.join(" · ")}`;
+    // Balances can change even when no new transactions were imported.
     void loadBalanceAlerts();
-    await updateDuplicateLink();
-    await Promise.all([loadMonth({ background: true }), loadUpcomingBills(), loadFoodBudget()]);
-    if (typeof loadReviewCount === "function") await loadReviewCount();
-    if (reviewPanel?.open) await loadReview();
+    if (result.review > 0) void updateDuplicateLink();
+    if (result.inserted > 0) {
+      await Promise.all([loadMonth({ background: true }), loadUpcomingBills(), loadFoodBudget()]);
+      if (typeof loadReviewCount === "function") await loadReviewCount();
+      if (reviewPanel?.open) await loadReview();
+    }
   } catch (error) {
     bankSyncStatus.textContent = `Kunne ikke hente posteringer efter ${((Date.now() - started) / 1000).toFixed(1)} sek. ${error.message}`;
   } finally {

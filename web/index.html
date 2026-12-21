@@ -7,7 +7,7 @@
     <title>Bedre Økonomi</title>
     <script src="/static/theme.js?v=1"></script>
     <link rel="stylesheet" href="/static/styles.css?v=mobile-top-space-11" />
-    <script src="/static/app.js?v=sync-no-reload-17" defer></script>
+    <script src="/static/app.js?v=scenario-edit-19" defer></script>
     <script src="/static/rules.js" defer></script>
   </head>
   <body>
@@ -91,7 +91,7 @@
             <button type="button" id="available-card" class="summary-card available-card" aria-label="Vis kommende betalinger og rådighedsbeløb" hidden>
               <span class="card-label"><span class="metric-icon">≈</span> Rådighedsbeløb</span>
               <span id="available-total" class="card-value">—</span>
-              <span class="card-footnote">Efter faste betalinger til og med den 25.</span>
+              <span class="card-footnote">Indtægter minus faste udgifter og forventede betalinger til og med den 25.</span>
             </button>
           </section>
           <p id="transaction-count" class="summary-meta">— posteringer</p>
@@ -145,6 +145,7 @@
                 <label>Kategori <select id="scenario-category" required><option value="">Vælg kategori</option></select></label>
                 <label>Beløb i kr. <input id="scenario-amount" type="number" min="0.01" max="99999999" step="0.01" required placeholder="0,00"></label>
                 <button type="submit" id="scenario-submit" class="secondary-button">Tilføj postering</button>
+                <button type="button" id="scenario-cancel" class="secondary-button" hidden>Annuller</button>
               </form>
               <p id="scenario-status" role="status" class="category-meta"></p>
               <div id="scenario-list"></div>

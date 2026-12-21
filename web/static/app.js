@@ -416,6 +416,7 @@ window.addEventListener("popstate", () => {
 const scenarioStorageKey = "bedre-oekonomi-scenarios-v1";
 let scenarios = [];
 let scenarioBase = null;
+let editingScenarioId = null;
 try {
   const saved = JSON.parse(localStorage.getItem(scenarioStorageKey) || "[]");
   if (Array.isArray(saved)) scenarios = saved.filter(item => item && /^\d{4}-\d{2}$/.test(item.month) && Number.isFinite(item.amount) && item.amount > 0);
@@ -448,12 +449,19 @@ function renderScenario() {
     appendText(details, "span", "category-meta", `${item.type === "income" ? "Indtægt" : "Udgift"} · ${item.category}`);
     row.append(details);
     appendText(row, "span", "", formatAmount(item.amount));
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "secondary-button";
+    edit.textContent = "Ret";
+    edit.addEventListener("click", () => { void editScenario(item); });
+    row.append(edit);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "secondary-button";
     remove.textContent = "Fjern";
     remove.addEventListener("click", () => {
       scenarios = scenarios.filter(scenario => scenario.id !== item.id);
+      if (editingScenarioId === item.id) resetScenarioForm();
       saveScenarios();
       renderScenario();
     });
@@ -537,6 +545,30 @@ document.querySelector("#scenario-type").addEventListener("change", () => {
 
 });
 
+function resetScenarioForm() {
+  editingScenarioId = null;
+  document.querySelector("#scenario-form").reset();
+  document.querySelector("#scenario-submit").textContent = "Tilføj postering";
+  document.querySelector("#scenario-cancel").hidden = true;
+  fillScenarioCategories();
+}
+
+async function editScenario(item) {
+  await prepareScenarioCategories();
+  if (!scenarios.some(scenario => scenario.id === item.id) || item.month !== monthPicker.value) return;
+  editingScenarioId = item.id;
+  document.querySelector("#scenario-type").value = item.type || "expense";
+  fillScenarioCategories();
+  document.querySelector("#scenario-name").value = item.name;
+  document.querySelector("#scenario-category").value = item.category;
+  document.querySelector("#scenario-amount").value = item.amount;
+  document.querySelector("#scenario-submit").textContent = "Gem ændringer";
+  document.querySelector("#scenario-cancel").hidden = false;
+  document.querySelector("#scenario-name").focus();
+}
+
+document.querySelector("#scenario-cancel").addEventListener("click", resetScenarioForm);
+
 document.querySelector("#scenario-form").addEventListener("submit", event => {
   event.preventDefault();
   const name = document.querySelector("#scenario-name");
@@ -544,10 +576,18 @@ document.querySelector("#scenario-form").addEventListener("submit", event => {
   const amount = document.querySelector("#scenario-amount");
   const value = Number(amount.value);
   if (!name.value.trim() || !category.value || !Number.isFinite(value) || value <= 0 || !monthPicker.value) return;
-  scenarios.push({ id: crypto.randomUUID(), month: monthPicker.value, name: name.value.trim(), category: category.value, amount: value, type: document.querySelector("#scenario-type").value });
+  const values = { month: monthPicker.value, name: name.value.trim(), category: category.value, amount: value, type: document.querySelector("#scenario-type").value };
+  if (editingScenarioId) {
+    const item = scenarios.find(scenario => scenario.id === editingScenarioId && scenario.month === monthPicker.value);
+    if (!item) { resetScenarioForm(); return; }
+    Object.assign(item, values);
+    resetScenarioForm();
+  } else {
+    scenarios.push({ id: crypto.randomUUID(), ...values });
+    name.value = "";
+    amount.value = "";
+  }
   saveScenarios();
-  name.value = "";
-  amount.value = "";
   renderScenario();
 });
 
@@ -681,6 +721,16 @@ function isWithinAvailablePeriod(date, month) {
   return date.startsWith(month + "-") && Number(date.slice(8, 10)) <= 25;
 }
 
+function availableBreakdown(summary, bills, month) {
+  const income = Number(summary?.income_total || 0);
+  const booked = (summary?.categories || [])
+    .filter(item => availableExpenseCategories.has(item.category))
+    .reduce((sum, item) => sum + Number(item.expense_total || 0), 0);
+  const expected = bills.filter(bill => isAvailableExpense(bill, month))
+    .reduce((sum, bill) => sum + Number(bill.estimated_amount || 0), 0);
+  return { income, booked, expected, available: income - booked - expected };
+}
+
 function renderAvailableAmount() {
   const card = document.querySelector("#available-card");
   const [selectedYear, selectedMonth] = monthPicker.value.split("-").map(Number);
@@ -691,17 +741,14 @@ function renderAvailableAmount() {
     return;
   }
 
-  const billsDueThisMonth = upcomingBills
-    .filter((bill) => isAvailableExpense(bill, monthPicker.value))
-    .reduce((total, bill) => total + Number(bill.estimated_amount), 0);
-  const available = Number(currentSummary.net_total) - billsDueThisMonth;
+  const { available } = availableBreakdown(currentSummary, upcomingBills, monthPicker.value);
   const amountElement = document.querySelector("#available-total");
   amountElement.textContent = formatAmount(available);
   amountElement.classList.toggle("negative", available < 0);
   amountElement.classList.toggle("positive", available >= 0);
   card.hidden = false;
   card.querySelector(".card-footnote").textContent =
-    `Efter faste betalinger til og med 25.`;
+    `Indtægter minus faste udgifter og forventede betalinger til og med 25.`;
 }
 
 function showTransactionDialog(title, period, status) {
@@ -760,15 +807,15 @@ async function renderAvailableTransactions() {
     if (request !== availableDialogRequest || !transactionsDialog.open || monthPicker.value !== selectedMonth) return;
     const income = rows.filter(row => Number(row.amount) > 0);
     const incomeTotal = income.reduce((sum, row) => sum + Number(row.amount), 0);
-    const booked = rows.filter(row => Number(row.amount) < 0 && availableExpenseCategories.has(row.category)
-      && isWithinAvailablePeriod(row.date, selectedMonth));
+    const booked = rows.filter(row => Number(row.amount) < 0 && availableExpenseCategories.has(row.category));
     const expected = upcomingBills.filter(bill => isAvailableExpense(bill, selectedMonth));
     const bookedTotal = booked.reduce((sum, row) => sum + Math.abs(Number(row.amount)), 0);
     const expectedTotal = expected.reduce((sum, row) => sum + Number(row.estimated_amount), 0);
     transactionDialogStatus.textContent = `Bogførte udgifter: ${formatAmount(bookedTotal)} · Forventede betalinger: ${formatAmount(expectedTotal)}`;
     const calculation = document.createElement("p");
     calculation.className = "transaction-meta";
-    calculation.textContent = `Netto ${formatAmount(currentSummary.net_total)} − forventede betalinger ${formatAmount(expectedTotal)} = ${formatAmount(Number(currentSummary.net_total) - expectedTotal)}. Bogførte udgifter er allerede med i netto.`;
+    const breakdown = availableBreakdown(currentSummary, upcomingBills, selectedMonth);
+    calculation.textContent = `Indtægter ${formatAmount(breakdown.income)} − bogførte faste udgifter ${formatAmount(breakdown.booked)} − forventede faste betalinger ${formatAmount(breakdown.expected)} = ${formatAmount(breakdown.available)}.`;
     transactionDialogList.append(calculation);
     const incomeSection = document.createElement("section");
     appendText(incomeSection, "h3", "available-section-title", `Indtægter · ${formatAmount(incomeTotal)}`);
@@ -788,7 +835,7 @@ async function renderAvailableTransactions() {
     transactionDialogList.append(incomeSection);
     const bookedSection = document.createElement("section");
     appendText(bookedSection, "h3", "available-section-title", `Bogførte udgifter · ${formatAmount(-bookedTotal)}`);
-    if (!booked.length) appendText(bookedSection, "p", "transaction-meta", "Ingen bogførte udgifter i de valgte kategorier til og med den 25.");
+    if (!booked.length) appendText(bookedSection, "p", "transaction-meta", "Ingen bogførte udgifter i de valgte kategorier i måneden.");
     for (const transaction of booked) {
       const row = document.createElement("article");
       row.className = "transaction-row";
@@ -838,7 +885,7 @@ async function renderAvailableTransactions() {
 
 function openUpcomingPayments() {
   const [year, month] = monthPicker.value.split("-").map(Number);
-  showTransactionDialog("Rådighedsbeløb · til og med den 25.", formatMonth(year, month), "");
+  showTransactionDialog("Rådighedsbeløb", formatMonth(year, month), "");
   void renderAvailableTransactions();
 }
 
@@ -981,7 +1028,7 @@ async function loadMonth({ background = false } = {}) {
 
 const today = new Date();
 monthPicker.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-monthPicker.addEventListener("change", () => { void loadMonth(); void loadFoodBudget(); });
+monthPicker.addEventListener("change", () => { resetScenarioForm(); void loadMonth(); void loadFoodBudget(); });
 bankSyncButton.addEventListener("click", async () => {
   const progress = document.querySelector("#bank-sync-progress");
   const elapsed = document.querySelector("#bank-sync-elapsed");

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/static/styles.css?v=forecast-cells-20" />
     <script src="/static/app.js?v=forecast-cells-20" defer></script>
     <script src="/static/rules.js" defer></script>
+    <script src="/static/genie.js?v=1" defer></script>
   </head>
   <body>
     <div id="pull-refresh" class="pull-refresh" role="status" aria-live="polite" hidden>
@@ -201,6 +202,21 @@
             <p id="review-status" role="status" aria-live="polite"></p>
             <div id="review-list"></div>
             <button id="review-next" type="button" hidden>Vis flere</button>
+          </details>
+          <details class="content-card collapsible-card genie-card" id="genie-panel">
+            <summary><span><span class="eyebrow">AI MED DATABRICKS</span><h2>Spørg om din økonomi</h2></span></summary>
+            <p class="reporting-note">Spørg Genie om dine posteringer og kategorier. Svar kan indeholde fejl.</p>
+            <p id="genie-status" role="status" aria-live="polite"></p>
+            <div id="genie-log" class="genie-log" role="log" aria-live="polite"></div>
+            <div id="genie-examples" class="genie-examples">
+              <button type="button" class="secondary-button" data-question="Hvad brugte jeg på dagligvarer sidste måned?">Dagligvarer sidste måned</button>
+              <button type="button" class="secondary-button" data-question="Hvordan har mine udgifter ændret sig siden sidste måned?">Sammenlign udgifter</button>
+            </div>
+            <form id="genie-form" class="genie-form">
+              <label for="genie-question">Dit spørgsmål</label>
+              <textarea id="genie-question" maxlength="1000" rows="2" required placeholder="Skriv et spørgsmål…"></textarea>
+              <div class="genie-actions"><button type="submit" id="genie-send">Send spørgsmål</button><button type="button" class="secondary-button" id="genie-reset">Ny samtale</button></div>
+            </form>
           </details>
           <p id="excluded-note" class="excluded-note" hidden></p>
         </section>

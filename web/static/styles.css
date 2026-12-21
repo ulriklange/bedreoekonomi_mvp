@@ -479,3 +479,19 @@ html, body { overscroll-behavior-y: contain; }
 @media (max-width: 600px) {
   .scenario-forecast-row input { font-size: 16px; }
 }
+
+.genie-card { margin-top: 16px; }
+.genie-card summary { cursor: pointer; }
+.genie-form { display: grid; gap: 8px; margin-top: 14px; }
+.genie-form textarea { width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--paper); color: var(--ink); font: inherit; }
+.genie-actions, .genie-examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.genie-log { display: grid; gap: 8px; }
+.genie-message { padding: 12px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.genie-message p { white-space: pre-wrap; margin: 6px 0 0; }
+.genie-user { border-left: 3px solid var(--blue); }
+.genie-answer { border-left: 3px solid var(--green); }
+.genie-table-wrap { overflow-x: auto; }
+.genie-table-wrap table { border-collapse: collapse; font-size: 13px; }
+.genie-table-wrap td, .genie-table-wrap th { padding: 6px; border-bottom: 1px solid var(--line); text-align: left; }
+#genie-status:empty { display: none; }
+.genie-form button:disabled, .genie-examples button:disabled { opacity: .55; cursor: not-allowed; }

@@ -31,20 +31,22 @@ def binding(env, name):
 async def fetch_json(url, *, method="GET", headers=None, body=None):
     from js import fetch, Object
     from pyodide.ffi import to_js
-    options = {"method": method, "headers": headers or {}, "redirect": "error"}
+    options = {"method": method, "headers": headers or {}, "redirect": "manual"}
     if body is not None:
         options["body"] = body
     try:
         response = await fetch(url, to_js(options, dict_converter=Object.fromEntries))
         if not response.ok:
+            print(f"Genie: {response.status} fra {url}")
             raise HTTPException(502, "Forbindelsen til AI-tjenesten kunne ikke gennemføres.")
         data = await response.json()
         return data.to_py() if hasattr(data, "to_py") else data
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:
+        print(f"Genie-fejl mod {url}: {exc!r}")
         raise HTTPException(502, "Forbindelsen til AI-tjenesten kunne ikke gennemføres.") from None
-
+        
 
 def verify_access_token(token, keys, issuer, audience, now=None):
     """Verify an Access assertion against the published RSA signing keys."""

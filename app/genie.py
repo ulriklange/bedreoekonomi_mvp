@@ -128,7 +128,7 @@ async def api(config, method, path, body=None):
     basic = base64.b64encode(f"{client}:{secret}".encode()).decode()
     token = await fetch_json(host + "/oidc/v1/token", method="POST",
         headers={"Authorization": "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded"},
-        body="grant_type=client_credentials&scope=all-apis")
+        body="grant_type=client_credentials&scope=genie")
     access = token.get("access_token")
     if not isinstance(access, str) or not access:
         raise HTTPException(502, "Databricks-login mislykkedes.")

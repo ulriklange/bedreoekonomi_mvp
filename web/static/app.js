@@ -413,6 +413,36 @@ window.addEventListener("popstate", () => {
   if (!showCategoryFromHash()) showDashboardFromCategory();
 });
 
+const forecastOverridesKey = "bedre-oekonomi-forecast-overrides-v1";
+let forecastOverrides = {};
+try {
+  const saved = JSON.parse(localStorage.getItem(forecastOverridesKey) || "{}");
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) forecastOverrides = saved;
+} catch {}
+
+function saveForecastOverrides() {
+  try {
+    localStorage.setItem(forecastOverridesKey, JSON.stringify(forecastOverrides));
+  } catch {
+    document.querySelector("#scenario-status").textContent = "Prognoseændringen kunne ikke gemmes i browseren.";
+  }
+}
+
+function monthForecastOverrides() {
+  return forecastOverrides[monthPicker.value] || {};
+}
+
+function setForecastOverride(category, value) {
+  const month = monthPicker.value;
+  if (!month) return;
+  const overrides = { ...monthForecastOverrides() };
+  if (value === null) delete overrides[category];
+  else overrides[category] = value;
+  if (Object.keys(overrides).length) forecastOverrides[month] = overrides;
+  else delete forecastOverrides[month];
+  saveForecastOverrides();
+}
+
 const scenarioStorageKey = "bedre-oekonomi-scenarios-v1";
 let scenarios = [];
 let scenarioBase = null;
@@ -474,20 +504,7 @@ function renderScenario() {
     appendText(impact, "p", "", "Henter månedens grundlag…");
     return;
   }
-  appendText(impact, "p", "", `Udgifter: ${formatAmount(scenarioBase.expense_total)} → ${formatAmount(Number(scenarioBase.expense_total) + extra)}`);
-  appendText(impact, "p", "", `Indtægter: ${formatAmount(scenarioBase.income_total)} → ${formatAmount(Number(scenarioBase.income_total) + extraIncome)}`);
-  appendText(impact, "strong", "", `Netto: ${formatAmount(scenarioBase.net_total)} → ${formatAmount(Number(scenarioBase.net_total) - extra + extraIncome)}`);
-  if (rows.length) {
-    const totals = new Map();
-    for (const item of rows.filter(item => item.type !== "income")) totals.set(item.category, (totals.get(item.category) || 0) + item.amount);
-    for (const [category, amount] of totals) {
-      const actual = Number(scenarioBase.categories?.find(item => item.category === category)?.expense_total || 0);
-      appendText(impact, "p", "", `${category}: ${formatAmount(actual)} → ${formatAmount(actual + amount)}`);
-    }
-  }
-  const distribution = document.createElement("div");
-  distribution.className = "scenario-distribution";
-  appendText(distribution, "h3", "", "Prognose pr. hovedkategori");
+  const overrides = monthForecastOverrides();
   const amounts = new Map();
   for (const group of scenarioBase.main_categories || []) {
     amounts.set(group.main_category, { base: Number(group.expense_total || 0), extra: 0 });
@@ -499,13 +516,53 @@ function renderScenario() {
     value.extra += item.amount;
     amounts.set(parent, value);
   }
+  let adjustment = 0;
+  for (const [name, value] of amounts) {
+    if (Object.hasOwn(overrides, name) && Number.isFinite(overrides[name]) && overrides[name] >= 0) {
+      adjustment += overrides[name] - value.base;
+    }
+  }
+  const expense = Number(scenarioBase.expense_total) + extra + adjustment;
+  const income = Number(scenarioBase.income_total) + extraIncome;
+  appendText(impact, "p", "", `Udgifter: ${formatAmount(scenarioBase.expense_total)} → ${formatAmount(expense)}`);
+  appendText(impact, "p", "", `Indtægter: ${formatAmount(scenarioBase.income_total)} → ${formatAmount(income)}`);
+  appendText(impact, "strong", "", `Netto: ${formatAmount(scenarioBase.net_total)} → ${formatAmount(Number(scenarioBase.net_total) - extra + extraIncome - adjustment)}`);
+  const distribution = document.createElement("div");
+  distribution.className = "scenario-distribution";
+  appendText(distribution, "h3", "", "Prognose pr. hovedkategori");
+  appendText(distribution, "p", "category-meta", "Ret grundbeløbet direkte. Fiktive posteringer lægges oveni.");
   for (const [name, value] of [...amounts].sort((a, b) => (b[1].base + b[1].extra) - (a[1].base + a[1].extra))) {
-    if (value.base + value.extra <= 0) continue;
+    const hasOverride = Object.hasOwn(overrides, name) && Number.isFinite(overrides[name]) && overrides[name] >= 0;
+    if (value.base + value.extra <= 0 && !hasOverride) continue;
     const line = document.createElement("div");
-    line.className = "scenario-row";
+    line.className = "scenario-row scenario-forecast-row";
     appendText(line, "div", "", name);
-    appendText(line, "strong", "", formatAmount(value.base + value.extra));
-    if (value.extra) appendText(line, "span", "category-meta", `+${formatAmount(value.extra)}`);
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "0";
+    input.max = "99999999";
+    input.step = "0.01";
+    input.value = String(hasOverride ? overrides[name] : value.base);
+    input.setAttribute("aria-label", `Prognose for ${name} i kroner`);
+    input.addEventListener("change", () => {
+      if (!input.value || !input.checkValidity() || !Number.isFinite(Number(input.value))) {
+        input.value = String(hasOverride ? overrides[name] : value.base);
+        return;
+      }
+      const amount = Number(input.value);
+      setForecastOverride(name, amount === value.base ? null : amount);
+      renderScenario();
+    });
+    line.append(input);
+    if (value.extra) appendText(line, "span", "category-meta", `+ ${formatAmount(value.extra)}`);
+    if (hasOverride) {
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "secondary-button";
+      reset.textContent = "Nulstil";
+      reset.addEventListener("click", () => { setForecastOverride(name, null); renderScenario(); });
+      line.append(reset);
+    }
     distribution.append(line);
   }
   impact.append(distribution);

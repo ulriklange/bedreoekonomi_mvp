@@ -18,6 +18,7 @@ from .schemas import (
     category_hierarchy,
 )
 from . import transactions_repository, category_rules, bank_duplicates, bank_balances
+from .genie import router as genie_router
 from .enable_banking_sync import EnableBankingSyncError, sync_enable_banking
 
 
@@ -79,6 +80,7 @@ class CloudflareDatabaseBindingsMiddleware:
 
 
 app.add_middleware(CloudflareDatabaseBindingsMiddleware)
+app.include_router(genie_router)
 
 
 async def _worker_asset(request: Request, path: str) -> Response | None:

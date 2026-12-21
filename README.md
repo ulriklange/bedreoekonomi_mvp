@@ -104,3 +104,27 @@ python -m scripts.sync_enable_banking worker-secrets
 ```
 
 I webappen kan knappen **Hent posteringer fra netbanken** også starte samme import med det samme. API-ruten er beskyttet af Workerens eksisterende Cloudflare Access-login. Efter samtykket udløber, skal bankforbindelsen godkendes igen lokalt, og `worker-secrets` køres igen. Den daglige hentning kører først efter deployment af Worker-koden og opsætning af Cloudflare-hemmelighederne.
+
+### AI med Databricks Genie
+
+Chatten på forsiden bruger Databricks Genie til at besvare spørgsmål. Den ændrer ikke kategorier eller bankposteringer. Svar kan være forkerte, så kontrollér beløb mod oversigten.
+
+1. Opret et Genie space/agent i Databricks og forbind det til de relevante data. Lakebase-tabeller er ikke nødvendigvis automatisk tilgængelige i Unity Catalog. Gør de nødvendige data tilgængelige som understøttede tabeller eller visninger, og kontrollér at de opdateres. Test spørgsmål direkte i Genie først.
+2. Opret en service principal med OAuth M2M-hemmelighed. Giv den adgang til arbejdsområdet, CAN VIEW til Genie, CAN USE til SQL warehouse og kun de nødvendige USE CATALOG, USE SCHEMA og SELECT-rettigheder til data. Giv ingen skriverettigheder til økonomidata.
+3. Find arbejdsområdets HTTPS-adresse og Genie space-id i Databricks. Tilføj følgende Worker-indstillinger i Cloudflare under Settings → Variables and Secrets. Brug Secret til klienthemmeligheden. Del aldrig hemmeligheder i chatten eller Git.
+
+   - DATABRICKS_HOST, fx https://adb-123.4.azuredatabricks.net
+   - DATABRICKS_CLIENT_ID
+   - DATABRICKS_CLIENT_SECRET
+   - DATABRICKS_GENIE_SPACE_ID
+   - CF_ACCESS_TEAM_DOMAIN, fx mitteam.cloudflareaccess.com
+   - CF_ACCESS_AUD, Application Audience (AUD) fra den Cloudflare Access-applikation, der beskytter webappen og /ai/genie/*
+
+4. Kontrollér, at Access kræver login på både webappen og API'et. AI-ruterne kontrollerer Access-tokenet og afviser adgang uden opsætningen. Brug den samme Access-applikation og AUD til siden og AI-ruterne.
+5. Udgiv fra projektmappen med kommandoen nedenfor. Åbn derefter “Spørg om din økonomi” og prøv et spørgsmål.
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\deploy_worker.py
+```
+
+Genie sender spørgsmål og relevante data til Databricks og kan bruge SQL warehouse-ressourcer. Alle brugere af denne chat anvender samme service principal og dens datatilgang. Begræns derfor Access til personer, der må se disse data. Samtalen vises kun i den åbne side, men Databricks kan gemme samtalehistorik. Resultattabeller viser højst 25 rækker. Se Databricks' dokumentation om Genie API og OAuth M2M for flere oplysninger.

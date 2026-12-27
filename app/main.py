@@ -488,3 +488,71 @@ async def lakebase_postgres_diagnostic(request: Request):
             "error_type": type(exc).__name__,
             "error": str(exc)
         }
+
+@app.get("/diagnostics/lakebase-tls", include_in_schema=False)
+async def lakebase_tls_diagnostic(request: Request):
+    import hmac
+    import socket
+    import ssl
+    import struct
+    import time
+
+    env = request.scope.get("env")
+    expected = getattr(env, "DB_DIAGNOSTIC_TOKEN", None) if env else None
+    supplied = request.query_params.get("token", "")
+
+    if not expected or not hmac.compare_digest(str(expected), supplied):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    host = getattr(env, "DB_HOST", None)
+    port = int(getattr(env, "DB_PORT", 5432))
+
+    if not host:
+        return {"success": False, "stage": "configuration", "error": "DB_HOST missing"}
+
+    sock = None
+    stage = "tcp"
+    started = time.monotonic()
+
+    try:
+        sock = socket.create_connection((host, port), timeout=5)
+        sock.settimeout(5)
+
+        stage = "postgres_ssl_request"
+        sock.sendall(struct.pack("!II", 8, 80877103))
+        response = sock.recv(1)
+
+        if response != b"S":
+            return {
+                "success": False,
+                "stage": stage,
+                "error": f"Unexpected PostgreSQL SSL response: {response!r}"
+            }
+
+        stage = "tls_handshake"
+        context = ssl.create_default_context()
+        tls_sock = context.wrap_socket(sock, server_hostname=host)
+        sock = None
+
+        result = {
+            "success": True,
+            "result": "PostgreSQL TLS handshake successful",
+            "tls_version": tls_sock.version(),
+            "elapsed_ms": round((time.monotonic() - started) * 1000)
+        }
+
+        tls_sock.close()
+        return result
+
+    except Exception as exc:
+        return {
+            "success": False,
+            "stage": stage,
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+            "elapsed_ms": round((time.monotonic() - started) * 1000)
+        }
+
+    finally:
+        if sock is not None:
+            sock.close()

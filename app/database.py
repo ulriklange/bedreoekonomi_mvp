@@ -91,7 +91,7 @@ def get_connection():
                 tcp_keepalive=False,
             )
         except Exception as exc:
-            print(f"lakebase: connection failed ({type(exc).__name__})", flush=True)
+            print(f"lakebase: connection failed ({type(exc).__name__}): {str(exc)}", flush=True)
             raise
         print("lakebase: connection established", flush=True)
         return WorkerConnection(connection)

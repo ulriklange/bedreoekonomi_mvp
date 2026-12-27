@@ -36,9 +36,14 @@ class WorkerConnection:
         print("lakebase: query starting", flush=True)
         try:
             cursor.execute(query, parameters or ())
-        except Exception as exc:
-            print(f"lakebase: query failed ({type(exc).__name__})", flush=True)
-            raise
+except Exception as exc:
+    import traceback
+    print(
+        f"lakebase: connection failed ({type(exc).__name__}): {str(exc)}\n"
+        f"{traceback.format_exc()}",
+        flush=True
+    )
+    raise
         print("lakebase: query completed", flush=True)
         return cursor
 

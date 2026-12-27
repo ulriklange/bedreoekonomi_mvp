@@ -460,3 +460,31 @@ async def lakebase_tcp_diagnostic(request: Request):
             "error": str(exc),
             "elapsed_ms": round((time.monotonic() - started) * 1000)
         }
+
+@app.get("/diagnostics/lakebase-postgres", include_in_schema=False)
+async def lakebase_postgres_diagnostic(request: Request):
+    import hmac
+    from .database import get_connection
+
+    env = request.scope.get("env")
+    expected = getattr(env, "DB_DIAGNOSTIC_TOKEN", None) if env else None
+    supplied = request.query_params.get("token", "")
+
+    if not expected or not hmac.compare_digest(str(expected), supplied):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    try:
+        with get_connection():
+            pass
+
+        return {
+            "success": True,
+            "result": "PostgreSQL connection successful"
+        }
+
+    except Exception as exc:
+        return {
+            "success": False,
+            "error_type": type(exc).__name__,
+            "error": str(exc)
+        }

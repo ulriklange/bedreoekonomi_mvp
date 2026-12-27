@@ -87,7 +87,12 @@ def get_connection():
                 tcp_keepalive=False,
             )
         except Exception as exc:
-            print(f"lakebase: connection failed ({type(exc).__name__}): {str(exc)}", flush=True)
+            import traceback
+            print(
+                f"lakebase: connection failed ({type(exc).__name__}): {str(exc)}\n"
+                f"{traceback.format_exc()}",
+                flush=True
+            )
             raise
         print("lakebase: connection established", flush=True)
         return WorkerConnection(connection)

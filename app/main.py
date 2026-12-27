@@ -420,3 +420,43 @@ async def delete_transaction(transaction_id: int) -> None:
     deleted = transactions_repository.delete_transaction(transaction_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Transaction not found")
+
+@app.get("/diagnostics/lakebase-tcp", include_in_schema=False)
+async def lakebase_tcp_diagnostic(request: Request):
+    import socket
+    import time
+    import hmac
+
+    env = request.scope.get("env")
+
+    expected = getattr(env, "DB_DIAGNOSTIC_TOKEN", None) if env else None
+    supplied = request.query_params.get("token", "")
+
+    if not expected or not hmac.compare_digest(str(expected), supplied):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    host = getattr(env, "DB_HOST", None)
+    port = int(getattr(env, "DB_PORT", 5432))
+
+    if not host:
+        return {"success": False, "error": "DB_HOST missing"}
+
+    started = time.monotonic()
+
+    try:
+        connection = socket.create_connection((host, port), timeout=5)
+        connection.close()
+
+        return {
+            "success": True,
+            "result": "TCP connection successful",
+            "elapsed_ms": round((time.monotonic() - started) * 1000)
+        }
+
+    except Exception as exc:
+        return {
+            "success": False,
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+            "elapsed_ms": round((time.monotonic() - started) * 1000)
+        }

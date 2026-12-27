@@ -627,3 +627,67 @@ async def lakebase_endpoint_status(request: Request):
             detail="Kunne ikke hente endpoint-status fra Databricks.",
         ) from None
 
+
+@app.post("/diagnostics/lakebase-enable", include_in_schema=False)
+async def lakebase_enable_endpoint(request: Request):
+    import hmac
+
+    from js import fetch, Object
+    from pyodide.ffi import to_js
+
+    env = request.scope.get("env")
+
+    expected = getattr(env, "DB_DIAGNOSTIC_TOKEN", None) if env else None
+    supplied = request.query_params.get("token", "")
+
+    if not expected or not hmac.compare_digest(str(expected), supplied):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    databricks_token = getattr(env, "DATABRICKS_TOKEN", None) if env else None
+
+    if not databricks_token:
+        raise HTTPException(status_code=503, detail="Databricks token mangler.")
+
+    url = (
+        "https://dbc-c0ef005a-db2b.cloud.databricks.com"
+        "/api/2.0/postgres/projects/bedre-oekonomi"
+        "/branches/production/endpoints/primary"
+        "?update_mask=spec.disabled"
+    )
+
+    options = {
+        "method": "PATCH",
+        "headers": {
+            "Authorization": f"Bearer {databricks_token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        "body": (
+            '{"name":"projects/bedre-oekonomi/branches/production/'
+            'endpoints/primary","spec":{"disabled":false}}'
+        ),
+    }
+
+    try:
+        response = await fetch(
+            url,
+            to_js(options, dict_converter=Object.fromEntries),
+        )
+
+        if not response.ok:
+            return {
+                "success": False,
+                "http_status": response.status,
+                "message": "Databricks afviste aktiveringen.",
+            }
+
+        return {
+            "success": True,
+            "message": "Aktiveringsanmodning sendt til Databricks.",
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Kunne ikke sende aktiveringsanmodningen.",
+        ) from None

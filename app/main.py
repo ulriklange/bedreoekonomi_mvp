@@ -483,10 +483,12 @@ async def lakebase_postgres_diagnostic(request: Request):
         }
 
     except Exception as exc:
+        import traceback
         return {
             "success": False,
             "error_type": type(exc).__name__,
-            "error": str(exc)
+            "error": str(exc),
+            "traceback": traceback.format_exc()
         }
 
 @app.get("/diagnostics/lakebase-tls", include_in_schema=False)

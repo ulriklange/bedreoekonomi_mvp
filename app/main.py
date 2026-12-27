@@ -558,3 +558,72 @@ async def lakebase_tls_diagnostic(request: Request):
     finally:
         if sock is not None:
             sock.close()
+
+
+@app.get("/diagnostics/lakebase-endpoint-status", include_in_schema=False)
+async def lakebase_endpoint_status(request: Request):
+    import hmac
+    import json
+
+    from js import fetch, Object
+    from pyodide.ffi import to_js
+
+    env = request.scope.get("env")
+
+    expected = getattr(env, "DB_DIAGNOSTIC_TOKEN", None) if env else None
+    supplied = request.query_params.get("token", "")
+
+    if not expected or not hmac.compare_digest(str(expected), supplied):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    databricks_token = getattr(env, "DATABRICKS_TOKEN", None) if env else None
+
+    if not databricks_token:
+        raise HTTPException(status_code=503, detail="Databricks token mangler.")
+
+    url = (
+        "https://dbc-c0ef005a-db2b.cloud.databricks.com"
+        "/api/2.0/postgres/projects/bedre-oekonomi"
+        "/branches/production/endpoints/primary"
+    )
+
+    options = {
+        "method": "GET",
+        "headers": {
+            "Authorization": f"Bearer {databricks_token}",
+            "Accept": "application/json",
+        },
+    }
+
+    try:
+        response = await fetch(
+            url,
+            to_js(options, dict_converter=Object.fromEntries),
+        )
+
+        if not response.ok:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Databricks API svarede med HTTP {response.status}.",
+            )
+
+        result = await response.json()
+        result = result.to_py() if hasattr(result, "to_py") else result
+
+        status = result.get("status", {})
+
+        return {
+            "success": True,
+            "endpoint": "primary",
+            "disabled": status.get("disabled"),
+            "state": status.get("state"),
+        }
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Kunne ikke hente endpoint-status fra Databricks.",
+        ) from None
+

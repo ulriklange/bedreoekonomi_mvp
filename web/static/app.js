@@ -1089,6 +1089,19 @@ monthPicker.addEventListener("change", () => { resetScenarioForm(); void loadMon
 bankSyncButton.addEventListener("click", async () => {
   const progress = document.querySelector("#bank-sync-progress");
   const elapsed = document.querySelector("#bank-sync-elapsed");
+  const syncInfo = document.querySelector("#bank-sync-info");
+const syncDetails = document.querySelector("#bank-sync-details");
+
+syncInfo.hidden = true;
+syncDetails.hidden = true;
+syncInfo.setAttribute("aria-expanded", "false");
+syncDetails.textContent = "";
+
+syncInfo.onclick = () => {
+  const isExpanded = syncInfo.getAttribute("aria-expanded") === "true";
+  syncInfo.setAttribute("aria-expanded", String(!isExpanded));
+  syncDetails.hidden = isExpanded;
+};
   if (bankSyncButton.disabled) return;
   bankSyncButton.disabled = true;
   bankSyncButton.hidden = true;

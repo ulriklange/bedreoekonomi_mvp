@@ -196,3 +196,177 @@ document.querySelector("#rules-panel").addEventListener("toggle", function () {
 });
 document.querySelector("#rules-panel").dataset.initialized = "true";
 initRules();
+
+
+function renderFixedExpenseRules() {
+  const query = fixedExpenseRuleSearch.value.trim().toLocaleLowerCase("da-DK");
+  const visible = savedFixedExpenseRules.filter(rule =>
+    rule.pattern.toLocaleLowerCase("da-DK").includes(query)
+  );
+
+  fixedExpenseRuleCount.textContent =
+    `${savedFixedExpenseRules.length} aktive ${savedFixedExpenseRules.length === 1 ? "regel" : "regler"}`;
+
+  fixedExpenseRuleList.replaceChildren();
+
+  if (!visible.length) {
+    const empty = document.createElement("p");
+    empty.className = "rule-empty";
+    empty.textContent = savedFixedExpenseRules.length
+      ? "Ingen regler matcher søgningen."
+      : "Der er ingen faste udgiftsregler endnu.";
+    fixedExpenseRuleList.append(empty);
+    return;
+  }
+
+  for (const rule of visible) {
+    const item = document.createElement("details");
+    item.className = "rule-item";
+
+    const summary = document.createElement("summary");
+    summary.className = "rule-item-summary";
+
+    const pattern = document.createElement("span");
+    pattern.className = "rule-pattern-text";
+    pattern.textContent = rule.pattern;
+
+    const caret = document.createElement("span");
+    caret.className = "rule-caret";
+    caret.setAttribute("aria-hidden", "true");
+
+    summary.append(pattern, caret);
+
+    const expanded = document.createElement("div");
+    expanded.className = "rule-item-expanded";
+
+    const description = document.createElement("p");
+    description.textContent =
+      `Betalinger med “${rule.pattern}” i modtagernavnet behandles som faste udgifter.`;
+
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "secondary-button";
+    rename.textContent = "Omdøb";
+
+    rename.addEventListener("click", async () => {
+      const newPattern = prompt("Nyt tekstfilter:", rule.pattern);
+      if (newPattern === null || !newPattern.trim()) return;
+
+      rename.disabled = true;
+      fixedExpenseRuleProgress.hidden = false;
+      fixedExpenseRuleStatus.textContent = "Opdaterer tekstfilter…";
+
+      try {
+        await ruleRequest(`/fixed-expense-rules/${rule.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pattern: newPattern.trim() })
+        });
+
+        await showFixedExpenseRules();
+        fixedExpenseRuleStatus.textContent = "Tekstfilter omdøbt.";
+      } catch (error) {
+        fixedExpenseRuleStatus.textContent = error.message;
+        rename.disabled = false;
+      } finally {
+        fixedExpenseRuleProgress.hidden = true;
+      }
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "danger-button";
+    remove.textContent = "Fjern regel";
+
+    remove.addEventListener("click", async () => {
+      if (!confirm(`Fjern tekstfilteret “${rule.pattern}”?`)) return;
+
+      remove.disabled = true;
+      fixedExpenseRuleProgress.hidden = false;
+      fixedExpenseRuleStatus.textContent = "Fjerner tekstfilter…";
+
+      try {
+        await ruleRequest(`/fixed-expense-rules/${rule.id}`, {
+          method: "DELETE"
+        });
+
+        await showFixedExpenseRules();
+        fixedExpenseRuleStatus.textContent = "Tekstfilter fjernet.";
+      } catch (error) {
+        fixedExpenseRuleStatus.textContent = error.message;
+        remove.disabled = false;
+      } finally {
+        fixedExpenseRuleProgress.hidden = true;
+      }
+    });
+
+    expanded.append(description, rename, remove);
+    item.append(summary, expanded);
+    fixedExpenseRuleList.append(item);
+  }
+}
+
+async function showFixedExpenseRules() {
+  savedFixedExpenseRules = await ruleRequest("/fixed-expense-rules");
+  renderFixedExpenseRules();
+}
+
+async function initFixedExpenseRules() {
+  try {
+    await showFixedExpenseRules();
+  } catch (error) {
+    fixedExpenseRuleStatus.textContent = error.message;
+  }
+}
+
+document.querySelector("#fixed-expense-rule-new").addEventListener("click", event => {
+  event.preventDefault();
+  event.stopPropagation();
+
+  document.querySelector("#fixed-expense-rules-panel").open = true;
+  fixedExpenseRuleForm.hidden = false;
+  fixedExpenseRulePattern.focus();
+});
+
+document.querySelector("#fixed-expense-rule-cancel").addEventListener("click", () => {
+  fixedExpenseRuleForm.reset();
+  fixedExpenseRuleForm.hidden = true;
+});
+
+fixedExpenseRuleSearch.addEventListener("input", renderFixedExpenseRules);
+
+fixedExpenseRuleForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const submitButton = fixedExpenseRuleForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  fixedExpenseRuleProgress.hidden = false;
+  fixedExpenseRuleStatus.textContent = "Gemmer tekstfilter…";
+
+  try {
+    await ruleRequest("/fixed-expense-rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pattern: fixedExpenseRulePattern.value.trim()
+      })
+    });
+
+    fixedExpenseRuleForm.reset();
+    fixedExpenseRuleForm.hidden = true;
+    await showFixedExpenseRules();
+    fixedExpenseRuleStatus.textContent = "Tekstfilter gemt.";
+  } catch (error) {
+    fixedExpenseRuleStatus.textContent = error.message;
+  } finally {
+    submitButton.disabled = false;
+    fixedExpenseRuleProgress.hidden = true;
+  }
+});
+
+document.querySelector("#fixed-expense-rules-panel").addEventListener("toggle", function () {
+  if (this.open && !this.dataset.initialized) {
+    this.dataset.initialized = "true";
+    initFixedExpenseRules();
+  }
+});

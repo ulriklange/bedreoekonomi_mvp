@@ -2,8 +2,8 @@ from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from statistics import median
-
 from .database import get_connection
+from .fixed_expense_rules import ensure_rules as ensure_fixed_expense_rules
 from .schemas import (
     BankCategory,
     CATEGORY_PARENTS,
@@ -643,6 +643,8 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     effective_days = max(0, min(days_ahead, 30, (month_end - as_of).days))
     history_start = as_of - timedelta(days=365)
     with get_connection() as connection:
+        ensure_fixed_expense_rules(connection)        
+       
         rows = connection.execute(
             """
             SELECT account_ref, account_name, merchant, transaction_date,

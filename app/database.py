@@ -115,8 +115,9 @@ def ensure_schema(connection) -> None:
     from .category_rules import ensure_rules
     from .fixed_expense_rules import ensure_rules as ensure_fixed_expense_rules
 
-ensure_rules(connection)
-ensure_fixed_expense_rules(connection)
+    ensure_rules(connection)
+    ensure_fixed_expense_rules(connection)
+    
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS transactions (

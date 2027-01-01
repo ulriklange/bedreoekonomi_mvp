@@ -647,15 +647,7 @@ def add_months(source_date: date, months: int) -> date:
 
 def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     """Estimate upcoming fixed expenses using unified transaction rules."""
-    month_end = date(
-        as_of.year,
-        as_of.month,
-        monthrange(as_of.year, as_of.month)[1],
-    )
-    effective_days = max(
-        0,
-        min(days_ahead, 30, (month_end - as_of).days),
-    )
+    effective_days = max(0, min(days_ahead, 365))
     history_start = as_of - timedelta(days=1100)
 
     frequency_months = {

@@ -34,12 +34,31 @@ def list_rules():
         return [{"id": row[0], "pattern": row[1], "category": row[2]}
                 for row in c.execute("SELECT id, pattern, category FROM category_rules ORDER BY length(pattern) DESC, id").fetchall()]
 
+def clean_rule_text(value):
+    import re
+
+    value = re.sub(
+        r"\bVDK\s+(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{8})\b",
+        "",
+        value,
+        flags=re.IGNORECASE,
+    )
+    value = re.sub(r"\bDK\s+\d{5}\b", "", value, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", value).strip(" -")
+    
 def match_rule(merchant, rules):
-    text = merchant.casefold()
-    return next((rule["category"] for rule in rules if rule["pattern"].casefold() in text), None)
+    text = clean_rule_text(merchant).casefold()
+    return next(
+        (
+            rule["category"]
+            for rule in rules
+            if clean_rule_text(rule["pattern"]).casefold() in text
+        ),
+        None,
+    )
 
 def add_rule(pattern, category):
-    pattern = pattern.strip()
+    pattern = clean_rule_text(pattern)
     if not pattern or len(pattern) > 120 or category in (BankCategory.UNCATEGORIZED, BankCategory.UNCATEGORIZED_TRANSFER):
         raise ValueError("Angiv et gyldigt filter og en kategori.")
     with get_connection() as c:
@@ -48,6 +67,40 @@ def add_rule(pattern, category):
         row = c.execute("INSERT INTO category_rules (pattern, category) VALUES (%s,%s) RETURNING id",
                         (pattern, category.value)).fetchone()
     return {"id": row[0], "pattern": pattern, "category": category.value}
+
+def update_rule(ident, pattern, category):
+    pattern = clean_rule_text(pattern)
+
+    if (
+        not pattern
+        or len(pattern) > 120
+        or category in (
+            BankCategory.UNCATEGORIZED,
+            BankCategory.UNCATEGORIZED_TRANSFER,
+        )
+    ):
+        raise ValueError("Angiv et gyldigt filter og en kategori.")
+
+    with get_connection() as c:
+        duplicate = c.execute(
+            "SELECT id FROM category_rules "
+            "WHERE lower(pattern) = lower(%s) AND id != %s",
+            (pattern, ident),
+        ).fetchone()
+
+        if duplicate:
+            raise ValueError("Filteret findes allerede.")
+
+        row = c.execute(
+            "UPDATE category_rules SET pattern = %s, category = %s "
+            "WHERE id = %s RETURNING id, pattern, category",
+            (pattern, category.value, ident),
+        ).fetchone()
+
+    if not row:
+        return None
+
+    return {"id": row[0], "pattern": row[1], "category": row[2]}
 
 def delete_rule(ident):
     with get_connection() as c:

@@ -63,11 +63,6 @@ class TransactionRuleInput(BaseModel):
             raise ValueError("Angiv et tekstfilter.")
         return value
 
-    @field_validator("frequency")
-    @classmethod
-    def validate_frequency(cls, value):
-        return value
-
 class BulkCategoryInput(BaseModel):
     transaction_ids: list[int] = Field(min_length=1, max_length=200)
     category: BankCategory

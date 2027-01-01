@@ -408,7 +408,11 @@ h2 { font-size: 21px; line-height: 1.3; }
 .bank-sync-progress[hidden], #bank-sync-button[hidden] { display: none; }
 .bank-sync-progress progress { display: block; width: 100%; height: 9px; margin-bottom: 4px; accent-color: var(--green); }
 
-.bank-sync-control { margin-top: 8px; }
+.bank-sync-control {
+  margin-top: 0;
+  margin-bottom: 3px;
+  gap: 6px;
+}
 .duplicate-link { padding: 0; border: 0; background: transparent; color: var(--green); font: inherit; font-size: 11px; text-decoration: underline; cursor: pointer; }
 .duplicate-card { padding: 13px 0; border-bottom: 1px solid var(--line); }
 .duplicate-card p { margin: 4px 0 10px; font-size: 12px; }

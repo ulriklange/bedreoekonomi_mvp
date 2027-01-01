@@ -673,7 +673,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     patterns = [row[0].casefold() for row in rule_rows]
 
     grouped: dict[tuple[str, str], list[tuple]] = {}
-        for row in rows:
+    for row in rows:
         merchant_text = (row[2] or "").casefold()
 
         if not any(pattern in merchant_text for pattern in patterns):

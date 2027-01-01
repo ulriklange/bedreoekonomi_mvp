@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from statistics import median
 from .database import get_connection
-from .fixed_expense_rules import ensure_rules as ensure_fixed_expense_rules
+from .transaction_rules import ensure_rules as ensure_transaction_rules
 from .schemas import (
     BankCategory,
     CATEGORY_PARENTS,
@@ -636,15 +636,37 @@ def forecast_monthly(
         excluded_one_off_expenses=excluded_one_off_expenses,
     )
 
+def add_months(source_date: date, months: int) -> date:
+    """Add calendar months while keeping the day within the target month."""
+    month_index = source_date.month - 1 + months
+    year = source_date.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(source_date.day, monthrange(year, month)[1])
+    return date(year, month, day)
 
 def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
-    """Estimate monthly recurring expenses from recent transactions."""
-    month_end = date(as_of.year, as_of.month, monthrange(as_of.year, as_of.month)[1])
-    effective_days = max(0, min(days_ahead, 30, (month_end - as_of).days))
-    history_start = as_of - timedelta(days=365)
+    """Estimate upcoming fixed expenses using unified transaction rules."""
+    month_end = date(
+        as_of.year,
+        as_of.month,
+        monthrange(as_of.year, as_of.month)[1],
+    )
+    effective_days = max(
+        0,
+        min(days_ahead, 30, (month_end - as_of).days),
+    )
+    history_start = as_of - timedelta(days=1100)
+
+    frequency_months = {
+        "monthly": 1,
+        "quarterly": 3,
+        "semiannual": 6,
+        "annual": 12,
+    }
+
     with get_connection() as connection:
-        ensure_fixed_expense_rules(connection)        
-       
+        ensure_transaction_rules(connection)
+
         rows = connection.execute(
             """
             SELECT account_ref, account_name, merchant, transaction_date,
@@ -666,58 +688,103 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
 
         rule_rows = connection.execute(
             """
-            SELECT pattern
-            FROM fixed_expense_rules
-            ORDER BY length(pattern) DESC
+            SELECT pattern, frequency, expected_amount
+            FROM transaction_rules
+            WHERE is_fixed_expense = TRUE
+            ORDER BY length(pattern) DESC, id
             """
         ).fetchall()
 
-    patterns = [row[0].casefold() for row in rule_rows]
+    rules = [
+        {
+            "pattern": pattern.casefold(),
+            "frequency": frequency,
+            "expected_amount": (
+                Decimal(str(expected_amount))
+                if expected_amount is not None
+                else None
+            ),
+        }
+        for pattern, frequency, expected_amount in rule_rows
+    ]
 
-    grouped: dict[tuple[str, str], list[tuple]] = {}
+    grouped: dict[tuple[str, str], dict] = {}
+
     for row in rows:
         merchant_text = (row[2] or "").casefold()
 
-        if not any(pattern in merchant_text for pattern in patterns):
+        matching_rule = next(
+            (
+                rule for rule in rules
+                if rule["pattern"] in merchant_text
+            ),
+            None,
+        )
+
+        if matching_rule is None:
             continue
 
         account_key = row[0] or row[1] or "ukendt konto"
-        merchant_key = " ".join(row[2].casefold().split())
-        grouped.setdefault((account_key, merchant_key), []).append(row)
+        merchant_key = " ".join(merchant_text.split())
+        group_key = (account_key, merchant_key)
+
+        if group_key not in grouped:
+            grouped[group_key] = {
+                "rule": matching_rule,
+                "occurrences": [],
+            }
+
+        grouped[group_key]["occurrences"].append(row)
 
     horizon = as_of + timedelta(days=effective_days)
-    previous_month_end = date(as_of.year, as_of.month, 1) - timedelta(days=1)
-    freshness_start = date(previous_month_end.year, previous_month_end.month, 1)
     bills: list[UpcomingBill] = []
-    for occurrences in grouped.values():
+
+    for group in grouped.values():
+        rule = group["rule"]
+        occurrences = group["occurrences"]
         occurrences.sort(key=lambda item: item[3])
-        if len(occurrences) < 3:
-            continue
-        # Drop stale series if no payment appeared last month or this month.
-        if occurrences[-1][3] < freshness_start:
+
+        months = frequency_months.get(rule["frequency"])
+        if not months or not occurrences:
             continue
 
-        recent = occurrences[-4:]
-        intervals = [
-            (later[3] - earlier[3]).days
-            for earlier, later in zip(recent, recent[1:])
-        ]
-        if not all(25 <= interval <= 35 for interval in intervals):
-            continue
-
-        average_interval = round(sum(intervals) / len(intervals))
         latest = occurrences[-1]
-        expected_date = latest[3] + timedelta(days=average_interval)
+        latest_date = latest[3]
+
+        # Allow a little delay, but do not forecast stale payment series.
+        stale_limit = add_months(latest_date, months) + timedelta(days=45)
+        if as_of > stale_limit:
+            continue
+
+        # A manually supplied amount allows a forecast with one occurrence.
+        # Otherwise, require at least two payments to estimate the amount.
+        if rule["expected_amount"] is None and len(occurrences) < 2:
+            continue
+
+        expected_date = add_months(latest_date, months)
+
         while expected_date <= as_of:
-            expected_date += timedelta(days=average_interval)
+            expected_date = add_months(expected_date, months)
+
         if expected_date > horizon:
             continue
 
-        amount_samples = recent[-3:]
-        estimated_amount = (
-            sum((abs(item[4]) for item in amount_samples), Decimal("0"))
-            / Decimal(len(amount_samples))
-        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        recent = occurrences[-4:]
+
+        if rule["expected_amount"] is not None:
+            estimated_amount = rule["expected_amount"]
+        else:
+            amount_samples = recent[-3:]
+            estimated_amount = (
+                sum(
+                    (abs(item[4]) for item in amount_samples),
+                    Decimal("0"),
+                )
+                / Decimal(len(amount_samples))
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        average_interval = round(months * 365.2425 / 12)
+
         bills.append(
             UpcomingBill(
                 transaction_id=latest[7],
@@ -730,24 +797,33 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
                 occurrences=len(recent),
                 average_interval_days=average_interval,
                 recent_occurrences=[
-                    BillOccurrence(date=item[3], amount=abs(item[4]))
+                    BillOccurrence(
+                        date=item[3],
+                        amount=abs(item[4]),
+                    )
                     for item in recent
                 ],
             )
         )
 
-    bills.sort(key=lambda bill: (bill.expected_date, bill.merchant.casefold()))
+    bills.sort(
+        key=lambda bill: (
+            bill.expected_date,
+            bill.merchant.casefold(),
+        )
+    )
+
     estimated_total = sum(
-        (bill.estimated_amount for bill in bills), Decimal("0")
+        (bill.estimated_amount for bill in bills),
+        Decimal("0"),
     ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
     return UpcomingBills(
         as_of=as_of,
         days_ahead=effective_days,
         estimated_total=estimated_total,
         bills=bills,
     )
-
-
 def list_uncategorized(limit: int, offset: int) -> list[Transaction]:
     with get_connection() as connection:
         rows = connection.execute(

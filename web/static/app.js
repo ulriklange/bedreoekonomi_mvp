@@ -663,16 +663,41 @@ function setCategoryView(mode) {
 function renderUpcomingBills() {
   billsList.replaceChildren();
   emptyBills.hidden = upcomingBills.length > 0;
+
   const sortedBills = [...upcomingBills].sort((a, b) => {
     return a.expected_date.localeCompare(b.expected_date)
       || a.category.localeCompare(b.category, "da");
   });
 
+  let currentMonth = "";
+
   for (const bill of sortedBills) {
+    const monthKey = bill.expected_date.slice(0, 7);
+
+    if (monthKey !== currentMonth) {
+      currentMonth = monthKey;
+
+      const [year, month] = monthKey.split("-").map(Number);
+      const monthGroup = document.createElement("section");
+      monthGroup.className = "bill-month-group";
+
+      appendText(
+        monthGroup,
+        "h3",
+        "bill-month-heading",
+        formatMonth(year, month),
+      );
+
+      billsList.append(monthGroup);
+    }
+
+    const monthGroup = billsList.lastElementChild;
     const row = document.createElement("article");
     row.className = "bill-row";
+
     const details = document.createElement("div");
     details.className = "bill-details";
+
     appendText(details, "span", "bill-merchant", bill.merchant);
     appendText(
       details,
@@ -680,22 +705,31 @@ function renderUpcomingBills() {
       "bill-meta",
       `${formatDate(bill.expected_date)} · ${bill.account_name || "Konto ikke angivet"} · ${bill.category}`,
     );
+
     row.append(details);
     appendText(row, "span", "bill-amount", formatAmount(bill.estimated_amount));
 
     const evidence = document.createElement("details");
     evidence.className = "bill-evidence";
+
     appendText(evidence, "summary", "", `Grundlag: ${bill.occurrences} betalinger`);
+
     const sampleList = document.createElement("ul");
+
     for (const sample of bill.recent_occurrences) {
-      appendText(sampleList, "li", "", `${formatDate(sample.date)} · ${formatAmount(sample.amount)}`);
+      appendText(
+        sampleList,
+        "li",
+        "",
+        `${formatDate(sample.date)} · ${formatAmount(sample.amount)}`,
+      );
     }
+
     evidence.append(sampleList);
     row.append(evidence);
-    billsList.append(row);
+    monthGroup.append(row);
   }
 }
-
 const availableExpenseCategories = new Set([
   "Boliglån",
   "El",

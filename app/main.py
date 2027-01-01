@@ -385,17 +385,14 @@ async def remove_category_rule(rule_id: int):
         raise HTTPException(status_code=404, detail="Reglen findes ikke.")
     return {"ok": True}
 
-
 @app.post("/category-rules/apply")
 async def apply_category_rules(confirm: bool = False):
-    return category_rules.apply_rules(confirm)
-
+    return transaction_rules.apply_category_rules(confirm)
 
 @app.get("/transactions/uncategorized", response_model=list[Transaction])
 async def uncategorized_transactions(limit: int = Query(default=50, ge=1, le=200),
                                      offset: int = Query(default=0, ge=0)) -> list[Transaction]:
     return transactions_repository.list_uncategorized(limit, offset)
-
 
 @app.get("/transactions/uncategorized/count")
 async def uncategorized_transaction_count() -> dict[str, int]:

@@ -1117,11 +1117,14 @@ syncInfo.onclick = () => {
   try {
     const result = await requestJson("/bank/sync", { method: "POST" });
     const seconds = ((Date.now() - started) / 1000).toFixed(1);
-    bankSyncStatus.textContent = `${result.inserted} nye posteringer · ${seconds} sek.`;
-    const timingText = Object.entries(result.timings || {})
-      .filter(([label]) => label !== "samlet server")
-      .map(([label, duration]) => `${label}: ${Number(duration).toLocaleString("da-DK")} sek.`);
-    if (timingText.length) bankSyncStatus.textContent += ` · ${timingText.join(" · ")}`;
+bankSyncStatus.textContent = `${result.inserted} nye posteringer`;
+
+const timingText = Object.entries(result.timings || {})
+  .filter(([label]) => label !== "samlet server")
+  .map(([label, duration]) => `${label}: ${Number(duration).toLocaleString("da-DK")} sek.`);
+
+syncDetails.textContent = `${result.inserted} nye posteringer · ${seconds} sek.${timingText.length ? ` · ${timingText.join(" · ")}` : ""}`;
+syncInfo.hidden = false;
     // Balances can change even when no new transactions were imported.
     void loadBalanceAlerts();
     if (result.review > 0) void updateDuplicateLink();

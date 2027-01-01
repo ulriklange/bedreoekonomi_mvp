@@ -409,7 +409,17 @@ async def update_transaction(
     if updated_transaction is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
     return updated_transaction
-
+@app.patch("/category-rules/{rule_id}")
+async def update_category_rule(rule_id: int, rule: CategoryRuleInput):
+    try:
+        result = category_rules.update_rule(
+            rule_id, rule.pattern, rule.category
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail="Reglen findes ikke.")
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 @app.delete(
     "/transactions/{transaction_id}",

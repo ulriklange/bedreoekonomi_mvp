@@ -663,9 +663,20 @@ function setCategoryView(mode) {
 
 function renderUpcomingBills() {
   billsList.replaceChildren();
-  emptyBills.hidden = upcomingBills.length > 0;
 
-  const sortedBills = [...upcomingBills].sort((a, b) => {
+  const today = new Date();
+  const currentMonthKey = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+  ].join("-");
+
+  const currentMonthBills = upcomingBills.filter(
+    bill => bill.expected_date.slice(0, 7) === currentMonthKey,
+  );
+
+  emptyBills.hidden = currentMonthBills.length > 0;
+
+  const sortedBills = [...currentMonthBills].sort((a, b) => {
     return a.expected_date.localeCompare(b.expected_date)
       || a.category.localeCompare(b.category, "da");
   });

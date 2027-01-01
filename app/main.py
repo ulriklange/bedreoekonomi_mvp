@@ -17,7 +17,7 @@ from .schemas import (
     UpcomingBills,
     category_hierarchy,
 )
-from . import transactions_repository, category_rules, bank_duplicates, bank_balances
+from . import transactions_repository, category_rules, fixed_expense_rules, bank_duplicates, bank_balances
 from .genie import router as genie_router
 from .enable_banking_sync import EnableBankingSyncError, sync_enable_banking
 
@@ -26,6 +26,8 @@ class CategoryRuleInput(BaseModel):
     pattern: str = Field(min_length=1, max_length=120)
     category: BankCategory
 
+class FixedExpenseRuleInput(BaseModel):
+    pattern: str = Field(min_length=1, max_length=120)
 
 class BulkCategoryInput(BaseModel):
     transaction_ids: list[int] = Field(min_length=1, max_length=200)
@@ -430,6 +432,36 @@ async def delete_transaction(transaction_id: int) -> None:
     deleted = transactions_repository.delete_transaction(transaction_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Transaction not found")
+
+@app.get("/fixed-expense-rules")
+async def get_fixed_expense_rules():
+    return fixed_expense_rules.list_rules()
+
+
+@app.post("/fixed-expense-rules")
+async def create_fixed_expense_rule(rule: FixedExpenseRuleInput):
+    try:
+        return fixed_expense_rules.add_rule(rule.pattern)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.patch("/fixed-expense-rules/{rule_id}")
+async def update_fixed_expense_rule(rule_id: int, rule: FixedExpenseRuleInput):
+    try:
+        result = fixed_expense_rules.update_rule(rule_id, rule.pattern)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Reglen findes ikke.")
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.delete("/fixed-expense-rules/{rule_id}")
+async def remove_fixed_expense_rule(rule_id: int):
+    if not fixed_expense_rules.delete_rule(rule_id):
+        raise HTTPException(status_code=404, detail="Reglen findes ikke.")
+    return {"ok": True}
 
 @app.get("/diagnostics/lakebase-tcp", include_in_schema=False)
 async def lakebase_tcp_diagnostic(request: Request):

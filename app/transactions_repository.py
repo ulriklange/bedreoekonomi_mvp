@@ -2,6 +2,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from statistics import median
+from .category_rules import clean_rule_text
 from .database import get_connection
 from .transaction_rules import ensure_rules as ensure_transaction_rules
 from .schemas import (
@@ -697,7 +698,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
 
     rules = [
         {
-            "pattern": pattern.casefold(),
+            "pattern": clean_rule_text(pattern).casefold(),
             "frequency": frequency,
             "expected_amount": (
                 Decimal(str(expected_amount))
@@ -711,7 +712,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     grouped: dict[tuple[str, str], dict] = {}
 
     for row in rows:
-        merchant_text = (row[2] or "").casefold()
+        merchant_text = clean_rule_text(row[2] or "").casefold()
 
         matching_rule = next(
             (

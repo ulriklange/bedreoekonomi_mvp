@@ -17,7 +17,14 @@ from .schemas import (
     UpcomingBills,
     category_hierarchy,
 )
-from . import transactions_repository, category_rules, fixed_expense_rules, bank_duplicates, bank_balances
+from . import (
+    transactions_repository,
+    category_rules,
+    fixed_expense_rules,
+    transaction_rules,
+    bank_duplicates,
+    bank_balances,
+)
 from .genie import router as genie_router
 from .enable_banking_sync import EnableBankingSyncError, sync_enable_banking
 
@@ -28,6 +35,38 @@ class CategoryRuleInput(BaseModel):
 
 class FixedExpenseRuleInput(BaseModel):
     pattern: str = Field(min_length=1, max_length=120)
+
+class TransactionRuleInput(BaseModel):
+    pattern: str = Field(min_length=1, max_length=120)
+    category: BankCategory | None = None
+    is_fixed_expense: bool = False
+    frequency: Literal[
+        "monthly", "quarterly", "semiannual", "annual"
+    ] | None = None
+    expected_amount: float | None = Field(default=None, gt=0)
+
+    @field_validator("category")
+    @classmethod
+    def selectable_category(cls, value):
+        if value in (
+            BankCategory.UNCATEGORIZED,
+            BankCategory.UNCATEGORIZED_TRANSFER,
+        ):
+            raise ValueError("Vælg en konkret kategori.")
+        return value
+
+    @field_validator("pattern")
+    @classmethod
+    def clean_pattern(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Angiv et tekstfilter.")
+        return value
+
+    @field_validator("frequency")
+    @classmethod
+    def validate_frequency(cls, value):
+        return value
 
 class BulkCategoryInput(BaseModel):
     transaction_ids: list[int] = Field(min_length=1, max_length=200)
@@ -432,6 +471,102 @@ async def delete_transaction(transaction_id: int) -> None:
     deleted = transactions_repository.delete_transaction(transaction_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Transaction not found")
+
+@app.get("/transaction-rules")
+async def get_transaction_rules():
+    return transaction_rules.list_rules()
+
+
+@app.post("/transaction-rules")
+async def create_transaction_rule(rule: TransactionRuleInput):
+    if not rule.category and not rule.is_fixed_expense:
+        raise HTTPException(
+            status_code=400,
+            detail="Vælg kategorisering eller fast udgift.",
+        )
+
+    if rule.is_fixed_expense and not rule.frequency:
+        raise HTTPException(
+            status_code=400,
+            detail="Vælg hyppighed for den faste udgift.",
+        )
+
+    if not rule.is_fixed_expense and (
+        rule.frequency or rule.expected_amount is not None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Hyppighed og beløb kræver en fast udgift.",
+        )
+
+    try:
+        return transaction_rules.add_rule(
+            rule.pattern,
+            rule.category,
+            rule.is_fixed_expense,
+            rule.frequency,
+            rule.expected_amount,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.patch("/transaction-rules/{rule_id}")
+async def edit_transaction_rule(
+    rule_id: int,
+    rule: TransactionRuleInput,
+):
+    if not rule.category and not rule.is_fixed_expense:
+        raise HTTPException(
+            status_code=400,
+            detail="Vælg kategorisering eller fast udgift.",
+        )
+
+    if rule.is_fixed_expense and not rule.frequency:
+        raise HTTPException(
+            status_code=400,
+            detail="Vælg hyppighed for den faste udgift.",
+        )
+
+    if not rule.is_fixed_expense and (
+        rule.frequency or rule.expected_amount is not None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Hyppighed og beløb kræver en fast udgift.",
+        )
+
+    try:
+        result = transaction_rules.update_rule(
+            rule_id,
+            rule.pattern,
+            rule.category,
+            rule.is_fixed_expense,
+            rule.frequency,
+            rule.expected_amount,
+        )
+
+        if result is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Reglen findes ikke.",
+            )
+
+        return result
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.delete("/transaction-rules/{rule_id}")
+async def remove_transaction_rule(rule_id: int):
+    if not transaction_rules.delete_rule(rule_id):
+        raise HTTPException(
+            status_code=404,
+            detail="Reglen findes ikke.",
+        )
+
+    return {"ok": True}
 
 @app.get("/fixed-expense-rules")
 async def get_fixed_expense_rules():

@@ -220,3 +220,59 @@ def delete_rule(ident):
             """,
             (ident,),
         ).fetchone() is not None
+
+def apply_category_rules(apply=False):
+    from .category_rules import match_rule
+    from .schemas import BankCategory, main_category_for
+
+    with get_connection() as connection:
+        ensure_rules(connection)
+
+        rules = [
+            {"pattern": row[0], "category": row[1]}
+            for row in connection.execute(
+                """
+                SELECT pattern, category
+                FROM transaction_rules
+                WHERE category IS NOT NULL
+                ORDER BY length(pattern) DESC, id
+                """
+            ).fetchall()
+        ]
+
+        rows = connection.execute(
+            """
+            SELECT id, merchant
+            FROM transactions
+            WHERE category = %s
+            """,
+            (BankCategory.UNCATEGORIZED.value,),
+        ).fetchall()
+
+        matches = [
+            (ident, match_rule(merchant, rules))
+            for ident, merchant in rows
+        ]
+        matches = [
+            (ident, category)
+            for ident, category in matches
+            if category
+        ]
+
+        if apply:
+            for ident, category in matches:
+                connection.execute(
+                    """
+                    UPDATE transactions
+                    SET category = %s, main_category = %s
+                    WHERE id = %s AND category = %s
+                    """,
+                    (
+                        category,
+                        main_category_for(category),
+                        ident,
+                        BankCategory.UNCATEGORIZED.value,
+                    ),
+                )
+
+    return {"matched": len(matches), "updated": bool(apply)}

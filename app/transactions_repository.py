@@ -136,7 +136,7 @@ def list_month_transactions(
     main_category_filter = "AND main_category = %s" if main_category is not None else ""
     query = f"""
         WITH {REPORT_CLASSIFICATION}
-        SELECT id, merchant, amount, report_date, main_category, category, account_name
+        SELECT id, merchant, amount, transaction_date, main_category, category, account_name
         FROM reported_transactions
         WHERE report_date >= %s AND report_date < %s
           AND main_category <> %s

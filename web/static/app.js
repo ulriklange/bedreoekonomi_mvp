@@ -1050,9 +1050,6 @@ async function loadMonth({ background = false } = {}) {
     netElement.textContent = formatAmount(summary.net_total);
     netElement.classList.toggle("negative", Number(summary.net_total) < 0);
     netElement.classList.toggle("positive", Number(summary.net_total) >= 0);
-    document.querySelector("#transaction-count").textContent = isForecast
-      ? `Prognose · ${result.months_used} måneders historik`
-      : `${summary.transaction_count} posteringer`;
     document.querySelector("#categories-heading").textContent = isForecast
       ? "Prognose pr. kategori"
       : "Forbrug pr. kategori";

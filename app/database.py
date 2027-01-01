@@ -114,9 +114,11 @@ def ensure_schema(connection) -> None:
     """Create or migrate the transaction table to the current schema."""
     from .category_rules import ensure_rules
     from .fixed_expense_rules import ensure_rules as ensure_fixed_expense_rules
+    from .transaction_rules import ensure_rules as ensure_transaction_rules
 
     ensure_rules(connection)
     ensure_fixed_expense_rules(connection)
+    ensure_transaction_rules(connection)
     
     connection.execute(
         """

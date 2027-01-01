@@ -25,8 +25,8 @@ from .schemas import (
     UpcomingBills,
 )
 
-
-# Classify explicit salary descriptions for reporting without changing bank records.
+# Classify salary transactions and shift reporting month at the actual
+# salary payment date, without changing the original bank records.
 REPORT_CLASSIFICATION = """
     classified_transactions AS (
         SELECT id, merchant, amount, transaction_date, account_ref, account_name,
@@ -38,15 +38,26 @@ REPORT_CLASSIFICATION = """
                     THEN 'Løn, dagpenge og pension' ELSE category END AS category
         FROM transactions
     ),
-    reported_transactions AS (
-        SELECT *,
-               CASE WHEN amount > 0 AND category = %s
-                         AND transaction_date >=
-                             (date_trunc('month', transaction_date)
-                              + interval '1 month' - interval '5 days')::date
-                    THEN (transaction_date + interval '1 month')::date
-                    ELSE transaction_date END AS report_date
+    salary_dates AS (
+        SELECT date_trunc('month', transaction_date)::date AS month_start,
+               MIN(transaction_date) AS salary_date
         FROM classified_transactions
+        WHERE amount > 0
+          AND category = %s
+        GROUP BY 1
+    ),
+    reported_transactions AS (
+        SELECT classified_transactions.*,
+               CASE
+                   WHEN salary_dates.salary_date IS NOT NULL
+                    AND classified_transactions.transaction_date >= salary_dates.salary_date
+                   THEN (classified_transactions.transaction_date + interval '1 month')::date
+                   ELSE classified_transactions.transaction_date
+               END AS report_date
+        FROM classified_transactions
+        LEFT JOIN salary_dates
+          ON date_trunc('month', classified_transactions.transaction_date)::date =
+             salary_dates.month_start
     )
 """
 

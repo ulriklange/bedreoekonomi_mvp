@@ -3,6 +3,11 @@
 
 
 def ensure_rules(connection):
+    from .category_rules import ensure_rules as ensure_category_rules
+    from .fixed_expense_rules import ensure_rules as ensure_fixed_expense_rules
+
+    ensure_category_rules(connection)
+    ensure_fixed_expense_rules(connection)
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS transaction_rules (

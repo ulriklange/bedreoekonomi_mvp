@@ -359,7 +359,7 @@ async def get_weekly_food_budget(as_of: date = Query()):
 )
 async def get_upcoming_bills(
     as_of: date | None = Query(default=None),
-    days_ahead: int = Query(default=30, ge=1, le=30),
+    days_ahead: int = Query(default=365, ge=1, le=365),
 ) -> UpcomingBills:
     return transactions_repository.find_upcoming_bills(
         as_of or date.today(), days_ahead

@@ -309,6 +309,10 @@ function renderFixedExpenseRules() {
 async function showFixedExpenseRules() {
   savedFixedExpenseRules = await ruleRequest("/fixed-expense-rules");
   renderFixedExpenseRules();
+
+  if (typeof loadUpcomingBills === "function") {
+    await loadUpcomingBills();
+  }
 }
 
 async function initFixedExpenseRules() {

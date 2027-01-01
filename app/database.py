@@ -113,7 +113,10 @@ def get_connection():
 def ensure_schema(connection) -> None:
     """Create or migrate the transaction table to the current schema."""
     from .category_rules import ensure_rules
-    ensure_rules(connection)
+    from .fixed_expense_rules import ensure_rules as ensure_fixed_expense_rules
+
+ensure_rules(connection)
+ensure_fixed_expense_rules(connection)
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS transactions (

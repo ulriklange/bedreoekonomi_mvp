@@ -108,7 +108,7 @@ h2 { font-size: 21px; line-height: 1.3; }
 .bill-evidence summary { cursor: pointer; }
 .bill-evidence ul { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 7px 0 0; padding-left: 16px; }
 .bills-error { margin: 12px 0 0; color: #923b35; font-size: 12px; }
-.section-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; padding-bottom: 19px; border-bottom: 1px solid var(--line); }
+.section-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .period-label { padding: 7px 10px; border-radius: 8px; background: var(--canvas); color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .category-toolbar { display: flex; align-items: center; gap: 12px; padding: 12px 0 2px; }
 .category-view-toggle { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--canvas); }

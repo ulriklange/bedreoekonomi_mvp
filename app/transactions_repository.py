@@ -273,7 +273,7 @@ def summarize_month(year: int, month: int) -> TransactionSummary:
 
 def get_monthly_history(from_date: date, to_date: date) -> TransactionHistory:
     """Return calendar-month totals for a requested inclusive date range."""
-    transaction_from = from_date - timedelta(days=5)
+    transaction_from = from_date - timedelta(days=31)
     to_date_exclusive = to_date + timedelta(days=1)
     with get_connection() as connection:
         rows = connection.execute(
@@ -454,7 +454,7 @@ def forecast_monthly(
     income_months = seasonal_income_months or eligible_income_months
     expense_months_used = len(expense_months)
     income_months_used = len(income_months)
-    transaction_from = history_from - timedelta(days=5)
+    transaction_from = history_from - timedelta(days=31)
     with get_connection() as connection:
         rows = connection.execute(
             f"""

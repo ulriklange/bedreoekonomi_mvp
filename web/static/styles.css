@@ -27,7 +27,7 @@ button, input { font: inherit; }
 .page-shell { max-width: 1500px; margin: 0 auto; padding: 0 34px; }
 
 .topbar {
-  height: 76px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -39,7 +39,7 @@ button, input { font: inherit; }
 .local-badge { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--paper); font-size: 12px; font-weight: 600; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #4c9b69; }
 
-.intro { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding: 28px 0 18px; }
+.intro { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding: 16px 0 10px; }
 .eyebrow { margin: 0 0 9px; color: var(--green); font-size: 10px; font-weight: 700; letter-spacing: .13em; }
 h1, h2 { margin: 0; font-family: "Segoe UI", Arial, sans-serif; letter-spacing: -.035em; }
 h1 { font-size: clamp(28px, 4vw, 38px); line-height: 1.18; }

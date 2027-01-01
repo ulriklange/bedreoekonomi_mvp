@@ -67,7 +67,40 @@ function renderRules() {
         ruleProgress.hidden = true;
       }
     });
-    expanded.append(description, remove);
+    const rename = document.createElement("button");
+rename.type = "button";
+rename.className = "secondary-button";
+rename.textContent = "Omdøb";
+
+rename.addEventListener("click", async () => {
+  const newPattern = prompt("Nyt navn på kategoriseringen:", rule.pattern);
+
+  if (newPattern === null || newPattern.trim() === "") return;
+
+  rename.disabled = true;
+  ruleProgress.hidden = false;
+  ruleStatus.textContent = "Opdaterer kategoriseringen i Lakebase…";
+
+  try {
+    await ruleRequest(`/category-rules/${rule.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pattern: newPattern.trim(),
+        category: rule.category
+      })
+    });
+
+    await showRules();
+    ruleStatus.textContent = "Kategoriseringen er omdøbt.";
+  } catch (error) {
+    ruleStatus.textContent = error.message;
+    rename.disabled = false;
+  } finally {
+    ruleProgress.hidden = true;
+  }
+});
+    expanded.append(description, rename, remove);
     item.append(summary, expanded);
     ruleList.append(item);
   }

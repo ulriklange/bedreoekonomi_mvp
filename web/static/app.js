@@ -951,10 +951,10 @@ async function loadUpcomingBills() {
   const billsTotal = document.querySelector("#bills-total");
   billsError.hidden = true;
   try {
-    const result = await requestJson("/forecast/upcoming-bills");
+    const result = await requestJson("/forecast/upcoming-bills?days_ahead=365");
     upcomingBills = result.bills;
     upcomingBillsLoaded = true;
-    billsTotal.textContent = `Ca. ${formatAmount(result.estimated_total)}`;
+    billsTotal.textContent = `12 mdr. · ca. ${formatAmount(result.estimated_total)}`;
     renderUpcomingBills();
     renderAvailableAmount();
   } catch (error) {

@@ -260,8 +260,8 @@ h2 { font-size: 21px; line-height: 1.3; }
   .brand { gap: 8px; font-size: 13px; }
   .brand-mark { width: 29px; height: 29px; }
   .local-badge { padding: 6px 9px; font-size: 10px; }
-  .intro { align-items: start; padding: 15px 0 12px; }
-  .month-picker { width: 100%; }
+  .intro { align-items: start; padding: 7px 0 5px; gap: 5px; }
+  .month-picker { width: 100%; gap: 2px; }
   .month-selector h1 { font-size: 22px; }
   .month-calendar-button { width: 34px; height: 34px; flex-basis: 34px; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }

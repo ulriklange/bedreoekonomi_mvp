@@ -265,16 +265,16 @@ h2 { font-size: 21px; line-height: 1.3; }
   .month-selector h1 { font-size: 22px; }
   .month-calendar-button { width: 34px; height: 34px; flex-basis: 34px; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-  .summary-card { min-width: 0; min-height: 98px; padding: 11px 12px; border-radius: 13px; }
+  .summary-card { min-width: 0; min-height: 84px; padding: 8px 10px; border-radius: 12px; }
   .card-label { gap: 6px; font-size: 11px; }
   .metric-icon { width: 21px; height: 21px; border-radius: 7px; font-size: 13px; }
-  .card-value { margin-top: 9px; font-size: clamp(17px, 5vw, 22px); }
+  .card-value { margin-top: 6px; font-size: clamp(17px, 5vw, 22px); }
   .available-card .card-value { margin-top: 7px; font-size: clamp(19px, 5.3vw, 24px); }
   .card-footnote { margin-top: 3px; font-size: 9px; }
-  .summary-meta { margin: -4px 2px 12px; font-size: 9px; }
+  .summary-meta { margin: -4px 2px 8px; font-size: 9px; }
   .forecast-note, .forecast-outliers, .reporting-note { font-size: 10px; }
-  .content-card { padding: 19px 17px; }
-  .bills-card { padding: 14px 15px; }
+  .content-card { padding: 12px 15px; }
+  .bills-card { padding: 12px 13px; }
   .bills-card .section-heading { align-items: flex-start; flex-wrap: wrap; }
   .bill-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; }
   .bill-evidence { grid-column: 1 / -1; }

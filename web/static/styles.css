@@ -89,7 +89,7 @@ h2 { font-size: 21px; line-height: 1.3; }
 .income-card .card-value { color: var(--green); }
 .expense-card .card-value { color: var(--amber); }
 
-.content-card { padding: 24px 25px; }
+.content-card { padding: 17px 19px; }
 .bills-card { margin-bottom: 19px; }
 .bills-card { padding: 15px 18px; }
 .bills-card .section-heading { padding-bottom: 10px; }

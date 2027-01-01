@@ -187,6 +187,41 @@
             <progress id="rule-progress" class="save-progress" max="100" aria-label="Gemmer regler i Lakebase" hidden></progress>
             <p id="rule-status" role="status" aria-live="polite"></p>
           </details>
+          <details class="content-card collapsible-card" id="fixed-expense-rules-panel">
+            <summary class="rules-summary">
+              <span>
+                <span class="eyebrow">FASTE UDGIFTER</span>
+                  <h2>Faste udgiftsregler</h2>
+                  <span id="fixed-expense-rule-count" class="category-meta">Henter regler…</span>
+              </span>
+              <button type="button" id="fixed-expense-rule-new" class="secondary-button">＋ Ny regel</button>
+              <span class="rules-disclosure" aria-hidden="true">⌄</span>
+           </summary>
+
+           <p class="reporting-note">
+             Tekstfiltre bestemmer, hvilke betalinger der skal behandles som faste udgifter.
+            Betalingerne genkendes automatisk ud fra din historik.
+           </p>
+
+           <label class="rule-search-label">
+             Søg i regler
+             <input id="fixed-expense-rule-search" type="search" placeholder="Søg efter tekstfilter">
+           </label>
+
+           <form id="fixed-expense-rule-form" class="review-row" hidden>
+             <label>
+               Tekstfilter
+             <input id="fixed-expense-rule-pattern" required maxlength="120" placeholder="Fx SPOTIFY">
+             </label>
+             <button type="submit">Tilføj regel</button>
+             <button type="button" id="fixed-expense-rule-cancel" class="secondary-button">Annuller</button>
+           </form>
+
+           <div id="fixed-expense-rule-list"></div>
+           <progress id="fixed-expense-rule-progress" class="save-progress" max="100" hidden></progress>
+           <p id="fixed-expense-rule-status" role="status" aria-live="polite"></p>
+          </details>
+          
           <details class="content-card collapsible-card" id="review-panel">
             <summary class="review-summary"><span class="review-title"><span id="review-indicator" class="review-indicator" aria-hidden="true">✓</span><span><h2 id="review-heading">Gennemgå kategorier</h2><span id="review-summary-status" class="category-meta">Tjekker posteringer…</span></span></span><span class="review-summary-actions"><span id="review-count-badge" class="review-count-badge" hidden></span><button id="review-refresh" type="button" class="icon-button" aria-label="Opdatér posteringer" title="Opdatér">↻</button><span class="review-disclosure" aria-hidden="true">⌄</span></span></summary>
             <p class="reporting-note">Vælg en kategori pr. postering, eller markér flere og tildel dem samme kategori samlet. Ændringer gemmes i Lakebase.</p>

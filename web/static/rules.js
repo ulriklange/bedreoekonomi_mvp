@@ -242,6 +242,8 @@ ruleForm.addEventListener("submit", async event => {
     return;
   }
 
+  const wasEditing = editingRuleId !== null;
+
   const payload = {
     pattern: rulePattern.value.trim(),
     category,
@@ -257,12 +259,12 @@ ruleForm.addEventListener("submit", async event => {
   ruleStatus.textContent = "Gemmer regel i Lakebase…";
 
   try {
-    const url = editingRuleId
+    const url = wasEditing
       ? `/transaction-rules/${editingRuleId}`
       : "/transaction-rules";
 
     await ruleRequest(url, {
-      method: editingRuleId ? "PATCH" : "POST",
+      method: wasEditing ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
@@ -275,7 +277,7 @@ ruleForm.addEventListener("submit", async event => {
       await loadUpcomingBills();
     }
 
-    ruleStatus.textContent = editingRuleId
+      ruleStatus.textContent = wasEditing
       ? "Regel opdateret."
       : "Regel gemt.";
   } catch (error) {

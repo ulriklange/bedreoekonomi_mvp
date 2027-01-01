@@ -662,8 +662,23 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
             ),
         ).fetchall()
 
+        rule_rows = connection.execute(
+            """
+            SELECT pattern
+            FROM fixed_expense_rules
+            ORDER BY length(pattern) DESC
+            """
+        ).fetchall()
+
+    patterns = [row[0].casefold() for row in rule_rows]
+
     grouped: dict[tuple[str, str], list[tuple]] = {}
-    for row in rows:
+        for row in rows:
+        merchant_text = (row[2] or "").casefold()
+
+        if not any(pattern in merchant_text for pattern in patterns):
+            continue
+
         account_key = row[0] or row[1] or "ukendt konto"
         merchant_key = " ".join(row[2].casefold().split())
         grouped.setdefault((account_key, merchant_key), []).append(row)

@@ -170,57 +170,74 @@
             <p id="bills-error" class="bills-error" hidden></p>
           </section>
 
-          <details class="content-card collapsible-card" id="rules-panel">
-            <summary class="rules-summary"><span><span class="eyebrow">AUTOMATISK KATEGORISERING</span><h2 id="rules-heading">Kategoriregler</h2><span id="rule-count" class="category-meta">Henter regler…</span></span><button type="button" id="rule-new" class="secondary-button">＋ Ny regel</button><span class="rules-disclosure" aria-hidden="true">⌄</span></summary>
-            <p class="reporting-note">En regel matcher tekst i modtagernavnet. Regler bruges ved næste bankimport.</p>
-            <label class="rule-search-label">Søg i regler<input id="rule-search" type="search" placeholder="Søg efter modtager eller kategori"></label>
-            <form id="rule-form" class="review-row" hidden>
-              <label>Tekst at finde <input id="rule-pattern" required maxlength="120" placeholder="Fx NETTO"></label>
-              <label>Kategori <select id="rule-category" required></select></label>
-              <button type="submit">Tilføj regel</button>
-              <button type="button" id="rule-cancel" class="secondary-button">Annuller</button>
-            </form>
-            <div id="rule-list"></div>
-            <div class="rule-actions"><button type="button" id="rule-preview" class="secondary-button">Find matchende posteringer</button>
-            <button type="button" id="rule-apply" hidden>Anvend på ukategoriserede</button>
-            </div>
-            <progress id="rule-progress" class="save-progress" max="100" aria-label="Gemmer regler i Lakebase" hidden></progress>
-            <p id="rule-status" role="status" aria-live="polite"></p>
-          </details>
-          <details class="content-card collapsible-card" id="fixed-expense-rules-panel">
-            <summary class="rules-summary">
-              <span>
-                <span class="eyebrow">FASTE UDGIFTER</span>
-                  <h2>Faste udgiftsregler</h2>
-                  <span id="fixed-expense-rule-count" class="category-meta">Henter regler…</span>
-              </span>
-              <button type="button" id="fixed-expense-rule-new" class="secondary-button">＋ Ny regel</button>
-              <span class="rules-disclosure" aria-hidden="true">⌄</span>
-           </summary>
+<details class="content-card collapsible-card" id="rules-panel">
+  <summary class="rules-summary">
+    <span>
+      <span class="eyebrow">AUTOMATISERING</span>
+      <h2>Regler for posteringer</h2>
+      <span id="rule-count" class="category-meta">Henter regler…</span>
+    </span>
+    <button type="button" id="rule-new" class="secondary-button">＋ Ny regel</button>
+    <span class="rules-disclosure" aria-hidden="true">⌄</span>
+  </summary>
 
-           <p class="reporting-note">
-             Tekstfiltre bestemmer, hvilke betalinger der skal behandles som faste udgifter.
-            Betalingerne genkendes automatisk ud fra din historik.
-           </p>
+  <p class="reporting-note">
+    Brug regler til automatisk kategorisering og til at identificere faste udgifter.
+  </p>
 
-           <label class="rule-search-label">
-             Søg i regler
-             <input id="fixed-expense-rule-search" type="search" placeholder="Søg efter tekstfilter">
-           </label>
+  <label class="rule-search-label">
+    Søg i regler
+    <input id="rule-search" type="search" placeholder="Søg efter modtager eller kategori">
+  </label>
 
-           <form id="fixed-expense-rule-form" class="review-row" hidden>
-             <label>
-               Tekstfilter
-             <input id="fixed-expense-rule-pattern" required maxlength="120" placeholder="Fx SPOTIFY">
-             </label>
-             <button type="submit">Tilføj regel</button>
-             <button type="button" id="fixed-expense-rule-cancel" class="secondary-button">Annuller</button>
-           </form>
+  <form id="rule-form" class="review-row" hidden>
+    <label>
+      Tekstfilter
+      <input id="rule-pattern" required maxlength="120" placeholder="Fx NETTO eller SPOTIFY">
+    </label>
 
-           <div id="fixed-expense-rule-list"></div>
-           <progress id="fixed-expense-rule-progress" class="save-progress" max="100" hidden></progress>
-           <p id="fixed-expense-rule-status" role="status" aria-live="polite"></p>
-          </details>
+    <label>
+      Kategori
+      <select id="rule-category">
+        <option value="">Ingen automatisk kategorisering</option>
+      </select>
+    </label>
+
+    <label>
+      <input id="rule-fixed-expense" type="checkbox">
+      Fast udgift
+    </label>
+
+    <label id="rule-frequency-label" hidden>
+      Hyppighed
+      <select id="rule-frequency">
+        <option value="monthly">Månedligt</option>
+        <option value="quarterly">Kvartalsvist</option>
+        <option value="semiannual">Halvårligt</option>
+        <option value="annual">Årligt</option>
+      </select>
+    </label>
+
+    <label id="rule-amount-label" hidden>
+      Forventet beløb
+      <input id="rule-amount" type="number" min="0.01" step="0.01" placeholder="Beregnes automatisk">
+    </label>
+
+    <button type="submit">Gem regel</button>
+    <button type="button" id="rule-cancel" class="secondary-button">Annuller</button>
+  </form>
+
+  <div id="rule-list"></div>
+
+  <div class="rule-actions">
+    <button type="button" id="rule-preview" class="secondary-button">Find matchende posteringer</button>
+    <button type="button" id="rule-apply" hidden>Anvend på ukategoriserede</button>
+  </div>
+
+  <progress id="rule-progress" class="save-progress" max="100"
+    aria-label="Gemmer regler i Lakebase" hidden></progress>
+  <p id="rule-status" role="status" aria-live="polite"></p>
+</details>
           
           <details class="content-card collapsible-card" id="review-panel">
             <summary class="review-summary"><span class="review-title"><span id="review-indicator" class="review-indicator" aria-hidden="true">✓</span><span><h2 id="review-heading">Gennemgå kategorier</h2><span id="review-summary-status" class="category-meta">Tjekker posteringer…</span></span></span><span class="review-summary-actions"><span id="review-count-badge" class="review-count-badge" hidden></span><button id="review-refresh" type="button" class="icon-button" aria-label="Opdatér posteringer" title="Opdatér">↻</button><span class="review-disclosure" aria-hidden="true">⌄</span></span></summary>

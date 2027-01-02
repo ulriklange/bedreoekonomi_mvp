@@ -637,6 +637,46 @@ def forecast_monthly(
         excluded_one_off_expenses=excluded_one_off_expenses,
     )
 
+def infer_payment_frequency(occurrences, reference_year):
+    """Infer recurring payment frequency from the previous calendar year."""
+    payments = sorted(
+        row[3]
+        for row in occurrences
+        if row[3].year == reference_year
+    )
+
+    if len(payments) < 3:
+        return None
+
+    intervals = sorted(
+        (payments[index] - payments[index - 1]).days
+        for index in range(1, len(payments))
+    )
+
+    middle = len(intervals) // 2
+
+    if len(intervals) % 2:
+        median_interval = intervals[middle]
+    else:
+        median_interval = (
+            intervals[middle - 1] + intervals[middle]
+        ) / 2
+
+    frequencies = {
+        "monthly": (20, 40, 30.44),
+        "quarterly": (75, 110, 91.31),
+        "semiannual": (150, 220, 182.62),
+        "annual": (330, 400, 365.24),
+    }
+
+    matches = [
+        (name, abs(median_interval - average))
+        for name, (minimum, maximum, average) in frequencies.items()
+        if minimum <= median_interval <= maximum
+    ]
+
+    return min(matches, key=lambda item: item[1])[0] if matches else None
+
 def add_months(source_date: date, months: int) -> date:
     """Add calendar months while keeping the day within the target month."""
     month_index = source_date.month - 1 + months

@@ -741,7 +741,7 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
         for pattern, frequency, expected_amount in rule_rows
     ]
 
-    grouped: dict[tuple[str, str], dict] = {}
+    grouped: dict[tuple[str, str, Decimal], dict] = {}
 
     for row in rows:
         merchant_text = clean_rule_text(row[2] or "").casefold()

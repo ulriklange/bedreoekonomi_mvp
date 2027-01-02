@@ -846,10 +846,6 @@ async function loadFoodBudget() {
   }
 }
 
-function isWithinAvailablePeriod(date, month) {
-  return date.startsWith(month + "-") && Number(date.slice(8, 10)) <= 25;
-}
-
 function availableBreakdown(summary, bills, month) {
   const income = Number(summary?.income_total || 0);
   const booked = (summary?.categories || [])

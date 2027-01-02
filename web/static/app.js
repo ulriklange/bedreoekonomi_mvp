@@ -772,6 +772,7 @@ function renderUpcomingBills() {
 
 const availableExpenseCategories = new Set([
   "Boliglån",
+  "Realkreditlån",
   "El",
   "Husforsikring",
   "Forsikringer (Andet)",

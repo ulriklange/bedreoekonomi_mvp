@@ -817,17 +817,14 @@ for group in grouped.values():
         if expected_date > horizon:
             continue
 
-        recent = occurrences[-4:]
+        recent_dates = payment_dates[-4:]
 
         if rule["expected_amount"] is not None:
             estimated_amount = rule["expected_amount"]
         else:
-            amount_samples = recent[-3:]
+            amount_samples = payment_amounts[-3:]
             estimated_amount = (
-                sum(
-                    (abs(item[4]) for item in amount_samples),
-                    Decimal("0"),
-                )
+                sum(amount_samples, Decimal("0"))
                 / Decimal(len(amount_samples))
             ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -842,14 +839,14 @@ for group in grouped.values():
                 category=latest[6],
                 expected_date=expected_date,
                 estimated_amount=estimated_amount,
-                occurrences=len(recent),
+                occurrences=len(recent_dates),
                 average_interval_days=average_interval,
                 recent_occurrences=[
                     BillOccurrence(
-                        date=item[3],
-                        amount=abs(item[4]),
+                        date=payment_date,
+                        amount=payments_by_date[payment_date],
                     )
-                    for item in recent
+                    for payment_date in recent_dates
                 ],
             )
         )

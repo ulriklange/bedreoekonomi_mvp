@@ -796,11 +796,11 @@ for group in grouped.values():
 
         months = frequency_months.get(rule["frequency"])
 
-        if not months or not occurrences:
-          continue
+        if not months or not payment_dates:
+            continue
 
         latest = occurrences[-1]
-        latest_date = latest[3]
+        latest_date = payment_dates[-1]
 
         # Allow a little delay, but do not forecast stale payment series.
         stale_limit = add_months(latest_date, months) + timedelta(days=45)

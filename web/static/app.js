@@ -783,10 +783,8 @@ const availableExpenseCategories = new Set([
 ]);
 
 function isAvailableExpense(bill, month) {
-  return isWithinAvailablePeriod(bill.expected_date, month)
-    && availableExpenseCategories.has(bill.category);
+  return bill.expected_date.startsWith(month + "-");
 }
-
 let foodBudgetRequest = 0;
 let foodBudgetBase = null;
 
@@ -904,7 +902,7 @@ function renderAvailableAmount() {
   amountElement.classList.toggle("positive", available >= 0);
   card.hidden = false;
   card.querySelector(".card-footnote").textContent =
-    `Indtægter minus faste udgifter og forventede betalinger til og med 25.`;
+    `Indtægter minus faste udgifter og forventede betalinger i måneden.`;
 }
 
 function showTransactionDialog(title, period, status) {

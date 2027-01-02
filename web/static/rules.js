@@ -148,6 +148,55 @@ function renderRules() {
       openRuleForm(rule);
     });
 
+if (rule.is_fixed_expense) {
+  const removeFixed = document.createElement("button");
+  removeFixed.type = "button";
+  removeFixed.className = "secondary-button";
+  removeFixed.textContent = "Fjern som fast udgift";
+
+  removeFixed.addEventListener("click", async event => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (!confirm(`Fjern “${rule.pattern}” som fast udgift?${rule.category ? " Kategoriseringen bevares." : ""}`)) return;
+
+    removeFixed.disabled = true;
+    ruleProgress.hidden = false;
+    ruleStatus.textContent = "Opdaterer reglen…";
+
+    try {
+      if (rule.category) {
+        await ruleRequest(`/transaction-rules/${rule.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pattern: rule.pattern,
+            category: rule.category,
+            is_fixed_expense: false,
+            frequency: null,
+            expected_amount: null
+          })
+        });
+      } else {
+        await ruleRequest(`/transaction-rules/${rule.id}`, {
+          method: "DELETE"
+        });
+      }
+
+      await showRules();
+      await loadUpcomingBills();
+      ruleStatus.textContent = "Fast udgift fjernet fra prognosen.";
+    } catch (error) {
+      ruleStatus.textContent = error.message;
+      removeFixed.disabled = false;
+    } finally {
+      ruleProgress.hidden = true;
+    }
+  });
+
+  expanded.append(removeFixed);
+}
+    
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "danger-button";

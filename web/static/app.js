@@ -1055,6 +1055,9 @@ async function loadUpcomingBills() {
     upcomingBillsLoaded = true;
     billsTotal.textContent = `12 mdr. · ca. ${formatAmount(result.estimated_total)}`;
     renderUpcomingBills();
+    if (currentSummary) {
+      renderMonthlyTotals(currentSummary, monthPicker.value);
+    }
     renderAvailableAmount();
   } catch (error) {
     billsTotal.textContent = "—";

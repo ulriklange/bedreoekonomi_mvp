@@ -774,10 +774,25 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     horizon = as_of + timedelta(days=effective_days)
     bills: list[UpcomingBill] = []
 
-    for group in grouped.values():
-        rule = group["rule"]
-        occurrences = group["occurrences"]
-        occurrences.sort(key=lambda item: item[3])
+for group in grouped.values():
+    rule = group["rule"]
+    occurrences = group["occurrences"]
+    occurrences.sort(key=lambda item: item[3])
+
+    payments_by_date = {}
+
+    for item in occurrences:
+        payment_date = item[3]
+        payments_by_date[payment_date] = (
+            payments_by_date.get(payment_date, Decimal("0"))
+            + abs(item[4])
+        )
+
+    payment_dates = sorted(payments_by_date)
+    payment_amounts = [
+        payments_by_date[payment_date]
+        for payment_date in payment_dates
+    ]
 
         months = frequency_months.get(rule["frequency"])
 

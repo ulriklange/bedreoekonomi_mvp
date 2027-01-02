@@ -809,7 +809,7 @@ for group in grouped.values():
 
         # A manually supplied amount allows a forecast with one occurrence.
         # Otherwise, require at least two payments to estimate the amount.
-        if rule["expected_amount"] is None and len(occurrences) < 2:
+        if rule["expected_amount"] is None and len(payment_dates) < 2:
             continue
 
         expected_date = add_months(latest_date, months)

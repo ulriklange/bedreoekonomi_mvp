@@ -774,74 +774,74 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
     horizon = as_of + timedelta(days=effective_days)
     bills: list[UpcomingBill] = []
 
-for group in grouped.values():
-    rule = group["rule"]
-    occurrences = group["occurrences"]
-    occurrences.sort(key=lambda item: item[3])
+    for group in grouped.values():
+        rule = group["rule"]
+        occurrences = group["occurrences"]
+        occurrences.sort(key=lambda item: item[3])
 
-    payments_by_date = {}
+        payments_by_date = {}
 
-    for item in occurrences:
-        payment_date = item[3]
-        payments_by_date[payment_date] = (
-            payments_by_date.get(payment_date, Decimal("0"))
-            + abs(item[4])
-        )
+        for item in occurrences:
+            payment_date = item[3]
+            payments_by_date[payment_date] = (
+                payments_by_date.get(payment_date, Decimal("0"))
+                + abs(item[4])
+            )
 
-    payment_dates = sorted(payments_by_date)
-    payment_amounts = [
-        payments_by_date[payment_date]
-        for payment_date in payment_dates
-    ]
+        payment_dates = sorted(payments_by_date)
+        payment_amounts = [
+            payments_by_date[payment_date]
+            for payment_date in payment_dates
+        ]
 
-        months = frequency_months.get(rule["frequency"])
+            months = frequency_months.get(rule["frequency"])
 
-        if not months or not payment_dates:
-            continue
+            if not months or not payment_dates:
+                continue
 
-        latest = occurrences[-1]
-        latest_date = payment_dates[-1]
+            latest = occurrences[-1]
+            latest_date = payment_dates[-1]
 
-        # Allow a little delay, but do not forecast stale payment series.
-        stale_limit = add_months(latest_date, months) + timedelta(days=45)
-        if as_of > stale_limit:
-            continue
+            # Allow a little delay, but do not forecast stale payment series.
+            stale_limit = add_months(latest_date, months) + timedelta(days=45)
+            if as_of > stale_limit:
+                continue
 
-        # A manually supplied amount allows a forecast with one occurrence.
-        # Otherwise, require at least two payments to estimate the amount.
-        if rule["expected_amount"] is None and len(payment_dates) < 2:
-            continue
+            # A manually supplied amount allows a forecast with one occurrence.
+            # Otherwise, require at least two payments to estimate the amount.
+            if rule["expected_amount"] is None and len(payment_dates) < 2:
+                continue
 
-        expected_date = add_months(latest_date, months)
+            expected_date = add_months(latest_date, months)
 
-        if expected_date > horizon:
-            continue
+            if expected_date > horizon:
+                continue
 
-        recent_dates = payment_dates[-4:]
+            recent_dates = payment_dates[-4:]
 
-        if rule["expected_amount"] is not None:
-            estimated_amount = rule["expected_amount"]
-        else:
-            amount_samples = payment_amounts[-3:]
-            estimated_amount = (
-                sum(amount_samples, Decimal("0"))
-                / Decimal(len(amount_samples))
-            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if rule["expected_amount"] is not None:
+                estimated_amount = rule["expected_amount"]
+            else:
+                amount_samples = payment_amounts[-3:]
+                estimated_amount = (
+                    sum(amount_samples, Decimal("0"))
+                    / Decimal(len(amount_samples))
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        average_interval = round(months * 365.2425 / 12)
+            average_interval = round(months * 365.2425 / 12)
 
-        bills.append(
-            UpcomingBill(
-                transaction_id=latest[7],
-                merchant=latest[2],
-                account_name=latest[1],
-                main_category=latest[5],
-                category=latest[6],
-                expected_date=expected_date,
-                estimated_amount=estimated_amount,
-                occurrences=len(recent_dates),
-                average_interval_days=average_interval,
-                recent_occurrences=[
+            bills.append(
+                UpcomingBill(
+                    transaction_id=latest[7],
+                    merchant=latest[2],
+                    account_name=latest[1],
+                    main_category=latest[5],
+                    category=latest[6],
+                    expected_date=expected_date,
+                    estimated_amount=estimated_amount,
+                    occurrences=len(recent_dates),
+                    average_interval_days=average_interval,
+                    recent_occurrences=[
                     BillOccurrence(
                         date=payment_date,
                         amount=payments_by_date[payment_date],

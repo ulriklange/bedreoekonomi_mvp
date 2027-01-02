@@ -1144,10 +1144,6 @@ async function loadMonth({ background = false } = {}) {
         `${formatDate(expense.date)} · ${expense.merchant} · ${expense.category}: ${formatAmount(expense.amount)} (grænse ${formatAmount(expense.threshold)})`,
       );
     }
-    const netElement = document.querySelector("#net-total");
-    netElement.textContent = formatAmount(summary.net_total);
-    netElement.classList.toggle("negative", Number(summary.net_total) < 0);
-    netElement.classList.toggle("positive", Number(summary.net_total) >= 0);
     document.querySelector("#categories-heading").textContent = isForecast
       ? "Prognose pr. kategori"
       : "Forbrug pr. kategori";

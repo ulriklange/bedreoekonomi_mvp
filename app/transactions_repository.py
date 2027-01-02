@@ -756,9 +756,6 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
 
         expected_date = add_months(latest_date, months)
 
-        while expected_date <= as_of:
-            expected_date = add_months(expected_date, months)
-
         if expected_date > horizon:
             continue
 

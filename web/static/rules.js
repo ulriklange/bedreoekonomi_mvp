@@ -151,7 +151,7 @@ function renderRules() {
   let removeFixed = null;
 
   if (rule.is_fixed_expense) {
-    const removeFixed = document.createElement("button");
+    removeFixed = document.createElement("button");
     removeFixed.type = "button";
     removeFixed.className = "secondary-button";
     removeFixed.textContent = "Fjern som fast udgift";
@@ -195,10 +195,7 @@ function renderRules() {
       ruleProgress.hidden = true;
     }
   });
-
-  expanded.append(removeFixed);
-}
-    
+}    
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "danger-button";
@@ -232,7 +229,13 @@ function renderRules() {
       }
     });
 
-    expanded.append(details, edit, remove);
+expanded.append(details, edit);
+
+if (removeFixed) {
+  expanded.append(removeFixed);
+}
+
+expanded.append(remove);
     item.append(summary, expanded);
     ruleList.append(item);
   }

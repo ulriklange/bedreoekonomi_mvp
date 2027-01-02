@@ -862,6 +862,31 @@ function availableBreakdown(summary, bills, month) {
   return { income, booked, expected, available: income - booked - expected };
 }
 
+function renderMonthlyTotals(summary, month, isForecast = false) {
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+  const fixedForecast = !isForecast
+    && month === currentMonth
+    && upcomingBillsLoaded
+    ? upcomingBills
+        .filter(bill => bill.expected_date.startsWith(`${month}-`))
+        .reduce((sum, bill) => sum + Number(bill.estimated_amount || 0), 0)
+    : 0;
+
+  const income = Number(summary.income_total || 0);
+  const expenses = Number(summary.expense_total || 0) + fixedForecast;
+  const net = income - expenses;
+
+  document.querySelector("#income-total").textContent = formatAmount(income);
+  document.querySelector("#expense-total").textContent = formatAmount(expenses);
+
+  const netElement = document.querySelector("#net-total");
+  netElement.textContent = formatAmount(net);
+  netElement.classList.toggle("negative", net < 0);
+  netElement.classList.toggle("positive", net >= 0);
+}
+
 function renderAvailableAmount() {
   const card = document.querySelector("#available-card");
   const [selectedYear, selectedMonth] = monthPicker.value.split("-").map(Number);

@@ -148,13 +148,15 @@ function renderRules() {
       openRuleForm(rule);
     });
 
-if (rule.is_fixed_expense) {
-  const removeFixed = document.createElement("button");
-  removeFixed.type = "button";
-  removeFixed.className = "secondary-button";
-  removeFixed.textContent = "Fjern som fast udgift";
+  let removeFixed = null;
 
-  removeFixed.addEventListener("click", async event => {
+  if (rule.is_fixed_expense) {
+    const removeFixed = document.createElement("button");
+    removeFixed.type = "button";
+    removeFixed.className = "secondary-button";
+    removeFixed.textContent = "Fjern som fast udgift";
+
+    removeFixed.addEventListener("click", async event => {
     event.preventDefault();
     event.stopPropagation();
 

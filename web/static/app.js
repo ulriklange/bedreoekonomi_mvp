@@ -1114,8 +1114,7 @@ async function loadMonth({ background = false } = {}) {
         : summary.categories,
     };
 
-    document.querySelector("#expense-total").textContent = formatAmount(summary.expense_total);
-    document.querySelector("#income-total").textContent = formatAmount(summary.income_total);
+    renderMonthlyTotals(summary, monthPicker.value, isForecast);
     document.querySelector("#income-label").textContent = isForecast ? "Prognose indtægter" : "Indtægter";
     document.querySelector("#expense-label").textContent = isForecast ? "Prognose udgifter" : "Udgifter";
     document.querySelector("#net-label").textContent = isForecast ? "Prognose netto" : "Netto";

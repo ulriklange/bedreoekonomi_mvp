@@ -777,9 +777,17 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
         occurrences = group["occurrences"]
         occurrences.sort(key=lambda item: item[3])
 
-        months = frequency_months.get(rule["frequency"])
+        inferred_frequency = infer_payment_frequency(
+          occurrences,
+          as_of.year - 1,
+        )
+
+        months = frequency_months.get(
+          inferred_frequency or rule["frequency"]
+        )
+
         if not months or not occurrences:
-            continue
+          continue
 
         latest = occurrences[-1]
         latest_date = latest[3]

@@ -759,7 +759,9 @@ def find_upcoming_bills(as_of: date, days_ahead: int) -> UpcomingBills:
 
         account_key = row[0] or row[1] or "ukendt konto"
         merchant_key = " ".join(merchant_text.split())
-        group_key = (account_key, merchant_key)
+        amount_key = abs(row[4])
+
+        group_key = (account_key, merchant_key, amount_key)
 
         if group_key not in grouped:
             grouped[group_key] = {
